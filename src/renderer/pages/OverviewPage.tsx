@@ -1,13 +1,14 @@
 import React from 'react';
 import {
-  Activity,
-  AlertTriangle,
+  Archive,
+  ArrowUpRight,
   Bell,
-  CheckCircle2,
   Clock,
+  FileCode2,
+  Monitor,
   RefreshCw,
   Server,
-  Shield,
+  Terminal,
   Wifi,
 } from 'lucide-react';
 import type {
@@ -19,6 +20,7 @@ import type {
 } from '@shared/types';
 import { GlassCard } from '@renderer/components/GlassCard';
 import { RingGauge } from '@renderer/components/RingGauge';
+import { AnimatedNumber, StatusPill } from '@renderer/components/UiPrimitives';
 import type { NavId } from '@renderer/components/Sidebar';
 import type { Lang } from '@renderer/lib/i18n';
 
@@ -68,56 +70,84 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const memPct = res && res.memoryTotalBytes > 0 ? (res.memoryUsedBytes / res.memoryTotalBytes) * 100 : 0;
   const diskPct = res && res.diskTotalBytes > 0 ? (res.diskUsedBytes / res.diskTotalBytes) * 100 : 0;
   const cpuPct = res?.cpuPercent ?? 0;
+  const runningCount = status?.services.filter((s) => s.state === 'running').length ?? 0;
+  const totalCount = status?.services.length ?? 0;
+  const connPhase = connection?.phase ?? 'disconnected';
+
+  const allQuickJumps: {
+    nav: NavId;
+    label: string;
+    icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>;
+    enabled: boolean;
+  }[] = [
+    { nav: 'documents', label: zh ? '文档与护栏' : 'Documents', icon: FileCode2, enabled: profile.modules.documents },
+    { nav: 'logs', label: zh ? '实时日志' : 'Live Logs', icon: Terminal, enabled: profile.modules.logs },
+    { nav: 'backups', label: zh ? '快照备份' : 'Backups', icon: Archive, enabled: profile.modules.backups },
+    { nav: 'panels', label: zh ? '内嵌面板' : 'Web Panels', icon: Monitor, enabled: profile.modules.panels },
+  ];
+  const quickJumps = allQuickJumps.filter((x) => x.enabled);
 
   return (
     <div className="space-y-4 pb-8">
-      {/* Top Row: Host Resource Telemetry & Connection Health */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <GlassCard
-          className="lg:col-span-2"
-          title={status?.hostname || profile.name}
-          subtitle={
-            status
-              ? `${zh ? '在线时长' : 'Uptime'}: ${fmtUptime(status.uptimeSeconds, zh)} · ${profile.preset}`
-              : profile.ops.enabled
-              ? zh
-                ? '正在等待宿主机状态上报...'
-                : 'Waiting for host telemetry...'
-              : zh
-              ? '仅面板模式（未启用宿主机守护进程）'
-              : 'Panel-Only Mode (Host daemon disabled)'
-          }
-          rightSlot={
+      {/* Row 1: Asymmetric 8 + 4 Hero Bento Grid */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        <GlassCard className="lg:col-span-8" heroBeam delay={0.02}>
+          {/* Editorial Host Header */}
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2.5">
+                <h2 className="font-serif-brand truncate text-2xl tracking-tight" style={{ color: 'var(--text-primary)' }}>
+                  {status?.hostname || profile.name}
+                </h2>
+                <StatusPill state={profile.ops.enabled ? connPhase : 'connected'} label={profile.ops.enabled ? undefined : 'panel-only'} />
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                <span className="font-mono-ui">{profile.preset}</span>
+                {status && (
+                  <>
+                    <span className="opacity-35">·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3 w-3" />
+                      {zh ? '运行' : 'Uptime'} {fmtUptime(status.uptimeSeconds, zh)}
+                    </span>
+                    <span className="opacity-35">·</span>
+                    <span className="font-mono-ui">
+                      {runningCount}/{totalCount} {zh ? '服务正常' : 'healthy'}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={onRefresh}
-              className="flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs hover:border-[var(--border-accent)] cursor-pointer"
-              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-secondary)' }}
+              className="btn-canto-secondary flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>{zh ? '刷新' : 'Refresh'}</span>
+              <span>{zh ? '刷新遥测' : 'Refresh'}</span>
             </button>
-          }
-        >
+          </div>
+
+          <div className="my-4 h-px w-full" style={{ background: 'var(--border-hairline)' }} />
+
           {profile.ops.enabled && res ? (
-            <div className="grid grid-cols-3 gap-4 py-2">
+            <div className="grid grid-cols-3 gap-4 py-1">
               <RingGauge
                 percent={cpuPct}
                 label="CPU"
-                valueText={`${cpuPct.toFixed(0)}%`}
+                subText={zh ? '实时负载' : 'Live Load'}
                 tone={cpuPct > 85 ? 'coral' : 'periwinkle'}
               />
               <RingGauge
                 percent={memPct}
                 label={zh ? '内存' : 'Memory'}
-                valueText={`${memPct.toFixed(0)}%`}
                 subText={`${fmtBytes(res.memoryUsedBytes)} / ${fmtBytes(res.memoryTotalBytes)}`}
                 tone={memPct > 85 ? 'coral' : 'gold'}
               />
               <RingGauge
                 percent={diskPct}
                 label={zh ? '磁盘' : 'Disk'}
-                valueText={`${diskPct.toFixed(0)}%`}
                 subText={`${fmtBytes(res.diskUsedBytes)} / ${fmtBytes(res.diskTotalBytes)}`}
                 tone={diskPct > 85 ? 'coral' : 'emerald'}
               />
@@ -127,220 +157,250 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <p>
                 {profile.ops.enabled
                   ? zh
-                    ? '尚未获取到宿主机资源采样，请检查 SSH 隧道或点击诊断。'
-                    : 'No telemetry received yet. Check your SSH connection or run diagnostics.'
+                    ? '等待宿主机回传实时资源采样，或点击右侧查看链路诊断。'
+                    : 'Waiting for host telemetry over the SSH tunnel.'
                   : zh
-                  ? '此主机配置为“仅面板模式”，你可以直接打开自定义 Web 面板，或在设置中启用宿主机守护进程。'
-                  : 'This profile runs in Panel-Only mode. Open Web Panels or enable the host daemon in settings.'}
+                  ? '当前为仅面板模式（无需宿主机守护进程），可直接打开自定义 Web 面板。'
+                  : 'Running in Panel-Only mode. Open Web Panels directly.'}
               </p>
               <button
                 type="button"
                 onClick={() => onNavigate(profile.ops.enabled ? 'services' : 'panels')}
-                className="rounded-xl border px-3.5 py-2 text-xs font-medium hover:border-[var(--border-accent)] cursor-pointer"
-                style={{ borderColor: 'var(--border-strong)', color: 'var(--accent-gold)' }}
+                className="btn-canto-primary rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
               >
-                {profile.ops.enabled ? (zh ? '前往连接诊断' : 'Open Diagnostics') : zh ? '打开自定义面板' : 'Open Web Panels'}
+                {profile.ops.enabled ? (zh ? '查看连接诊断' : 'Open Diagnostics') : zh ? '打开自定义面板' : 'Open Panels'}
               </button>
             </div>
           )}
         </GlassCard>
 
+        {/* Right 4-Col SSH Link Vitality Card */}
         <GlassCard
-          title={zh ? 'SSH 链路与隧道状态' : 'SSH Transport & Tunnel'}
-          subtitle={connection?.message || (zh ? '动态高位回环转发 (49152-65535)' : 'Ephemeral loopback forwarding')}
-          delay={0.05}
+          className="lg:col-span-4"
+          title={zh ? '隧道链路状态' : 'SSH Tunnel Vitality'}
+          subtitle={zh ? '高位动态回环端口 · 零公网暴露' : 'Ephemeral loopback · Zero public ports'}
+          delay={0.07}
         >
-          <div className="space-y-2.5 text-xs">
-            <div className="flex items-center justify-between rounded-xl border px-3 py-2" style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)' }}>
-              <span className="flex items-center gap-2 opacity-75">
-                <Wifi className="h-3.5 w-3.5" /> SSH
+          {/* Visual 3-Stage Tunnel Topology Strip */}
+          <div
+            className="flex items-center justify-between rounded-xl px-3 py-2.5 text-[10.5px]"
+            style={{ background: 'var(--bg-input)', border: '1px solid var(--border-hairline)' }}
+          >
+            <span className="font-mono-ui opacity-80">127.0.0.1</span>
+            <span
+              className="mx-2 h-px flex-1 border-t border-dashed"
+              style={{ borderColor: connPhase === 'connected' ? 'var(--accent-emerald)' : 'var(--border-strong)' }}
+            />
+            <span
+              className="font-mono-ui rounded-md px-1.5 py-0.5 text-[10px] font-semibold"
+              style={{
+                background: 'rgba(132, 165, 219, 0.14)',
+                color: 'var(--accent-periwinkle)',
+              }}
+            >
+              {connection?.route?.path === 'derp' ? 'DERP' : 'SSH'}
+            </span>
+            <span
+              className="mx-2 h-px flex-1 border-t border-dashed"
+              style={{ borderColor: connPhase === 'connected' ? 'var(--accent-gold)' : 'var(--border-strong)' }}
+            />
+            <span className="font-mono-ui opacity-80">:{profile.ops.remotePort ?? 18090}</span>
+          </div>
+
+          {/* Hairline Telemetry Rows (Zero Double Card Nesting) */}
+          <div className="mt-3 flex-1 divide-y text-xs" style={{ borderColor: 'var(--border-hairline)' }}>
+            <div className="flex items-center justify-between py-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
+              <span className="flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+                <Wifi className="h-3.5 w-3.5 opacity-70" /> SSH 传输层
               </span>
-              <span className="font-mono-ui font-semibold">{connection?.ssh ?? 'disconnected'}</span>
+              <StatusPill state={connection?.ssh ?? 'disconnected'} />
             </div>
-            <div className="flex items-center justify-between rounded-xl border px-3 py-2" style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)' }}>
-              <span className="flex items-center gap-2 opacity-75">
-                <Activity className="h-3.5 w-3.5" /> Ops API
-              </span>
-              <span className="font-mono-ui font-semibold">{profile.ops.enabled ? connection?.ops ?? 'disconnected' : 'disabled'}</span>
+            <div className="flex items-center justify-between py-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
+              <span style={{ color: 'var(--text-secondary)' }}>Ops API</span>
+              <StatusPill state={profile.ops.enabled ? connection?.ops ?? 'disconnected' : 'ok'} label={profile.ops.enabled ? undefined : 'off'} />
             </div>
-            <div className="flex items-center justify-between rounded-xl border px-3 py-2" style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)' }}>
-              <span className="flex items-center gap-2 opacity-75">
-                <Clock className="h-3.5 w-3.5" /> {zh ? '路径 / 延迟' : 'Path / RTT'}
-              </span>
-              <span className="font-mono-ui">
-                {connection?.route ? `${connection.route.path} · ${connection.route.latencyMs ?? '--'}ms` : '--'}
-              </span>
+            <div className="flex items-center justify-between py-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
+              <span style={{ color: 'var(--text-secondary)' }}>{zh ? '链路延迟' : 'Latency'}</span>
+              {connection?.route?.latencyMs != null ? (
+                <AnimatedNumber value={connection.route.latencyMs} suffix=" ms" className="text-xs font-semibold" />
+              ) : (
+                <span className="font-mono-ui opacity-45">--</span>
+              )}
             </div>
           </div>
 
-          <div className="mt-3 flex gap-2">
+          <div className="mt-4 flex gap-2">
             <button
               type="button"
               onClick={onReconnect}
-              className="flex-1 rounded-xl border py-2 text-xs font-medium hover:border-[var(--border-accent)] cursor-pointer"
-              style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
+              className="btn-canto-secondary flex-1 rounded-xl py-2 text-xs font-medium cursor-pointer"
             >
               {zh ? '重连隧道' : 'Reconnect'}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('services')}
-              className="flex-1 rounded-xl border py-2 text-xs font-medium hover:border-[var(--border-accent)] cursor-pointer"
-              style={{ borderColor: 'var(--border-subtle)', color: 'var(--accent-gold)' }}
+              className="btn-canto-primary flex-1 rounded-xl py-2 text-xs font-semibold cursor-pointer"
             >
-              {zh ? '诊断详情' : 'Diagnostics'}
+              {zh ? '全链路诊断' : 'Diagnose'}
             </button>
           </div>
         </GlassCard>
       </div>
 
-      {/* Middle Row: Services Summary + Capability Matrix */}
-      <div className="grid gap-4 lg:grid-cols-2">
+      {/* Row 2: Asymmetric 7 + 5 Bento Grid (Hairline Services List + Hardware LED Capability Matrix) */}
+      <div className="grid gap-4 lg:grid-cols-12">
         <GlassCard
-          title={zh ? '托管服务概览' : 'Managed Services'}
-          subtitle={zh ? '来源于宿主机 /etc/canto-ops/config.yaml 白名单' : 'From host /etc/canto-ops/config.yaml allowlist'}
-          delay={0.08}
+          className="lg:col-span-7"
+          title={zh ? '托管服务实时状态' : 'Managed Services'}
+          subtitle={zh ? '受宿主机 /etc/canto-ops/config.yaml 白名单管控' : 'Governed by host config.yaml allowlist'}
+          delay={0.11}
           rightSlot={
             <button
               type="button"
               onClick={() => onNavigate('services')}
-              className="text-xs font-medium hover:underline cursor-pointer"
+              className="btn-canto-ghost inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium cursor-pointer"
               style={{ color: 'var(--accent-gold)' }}
             >
-              {zh ? '管理全部 →' : 'Manage →'}
+              <span>{zh ? '管理全部' : 'Manage'}</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           }
         >
           {status && status.services.length > 0 ? (
-            <div className="space-y-2">
+            <div className="-mx-2 divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
               {status.services.map((svc) => (
                 <div
                   key={svc.id}
-                  className="flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs"
-                  style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)' }}
+                  onClick={() => onNavigate('services')}
+                  className="canto-row flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2.5 text-xs"
+                  style={{ borderColor: 'var(--border-hairline)' }}
                 >
-                  <div className="flex items-center gap-2.5">
-                    <Server className="h-3.5 w-3.5 opacity-60" />
-                    <div>
-                      <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Server className="h-3.5 w-3.5 shrink-0 opacity-55" />
+                    <div className="min-w-0">
+                      <div className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>
                         {svc.name}
                       </div>
-                      <div className="font-mono-ui text-[10.5px] opacity-55">{svc.provider}</div>
+                      <div className="font-mono-ui text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+                        {svc.provider} · {svc.id}
+                      </div>
                     </div>
                   </div>
-                  <span
-                    className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-                    style={{
-                      background:
-                        svc.state === 'running'
-                          ? 'rgba(52, 211, 153, 0.14)'
-                          : svc.state === 'restarting' || svc.state === 'degraded'
-                          ? 'rgba(245, 158, 11, 0.15)'
-                          : 'rgba(251, 113, 133, 0.15)',
-                      color:
-                        svc.state === 'running'
-                          ? 'var(--accent-emerald)'
-                          : svc.state === 'restarting' || svc.state === 'degraded'
-                          ? 'var(--accent-amber)'
-                          : 'var(--accent-coral)',
-                    }}
-                  >
-                    {svc.state}
-                  </span>
+                  <StatusPill state={svc.state} />
                 </div>
               ))}
             </div>
           ) : (
-            <div className="py-6 text-center text-xs opacity-60">
-              {zh ? '当前主机未声明托管服务' : 'No managed services declared by this host'}
+            <div className="py-8 text-center text-xs opacity-55">
+              {zh ? '当前主机未声明托管服务' : 'No managed services advertised'}
             </div>
           )}
         </GlassCard>
 
         <GlassCard
-          title={zh ? '宿主机能力协商矩阵 (/v1/capabilities)' : 'Advertised Capability Matrix'}
-          subtitle={zh ? '仅启用且可用的能力会出现在工作台中' : 'Only available & enabled capabilities surface in the UI'}
-          delay={0.12}
+          className="lg:col-span-5"
+          title={zh ? '能力协商矩阵' : 'Capability Matrix'}
+          subtitle={zh ? '实时响应 /v1/capabilities 硬件状态灯' : 'Live /v1/capabilities status ledger'}
+          delay={0.15}
         >
           {capabilities ? (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 pt-0.5">
               {(Object.keys(capabilities.modules) as CapabilityKey[]).map((key) => {
                 const cap = capabilities.modules[key];
                 const degraded = !cap.available && cap.reasonCode === 'temporarily_unavailable';
+                const ledColor = cap.available
+                  ? 'var(--accent-emerald)'
+                  : degraded
+                  ? 'var(--accent-amber)'
+                  : 'var(--text-muted)';
                 return (
                   <div
                     key={key}
                     title={cap.message || cap.reasonCode || 'available'}
-                    className="flex items-center gap-2 rounded-xl border px-2.5 py-2 text-[11px]"
+                    className="flex items-center justify-between border-b pb-2 text-[11.5px]"
                     style={{
-                      borderColor: cap.available
-                        ? 'rgba(52, 211, 153, 0.28)'
-                        : degraded
-                        ? 'rgba(245, 158, 11, 0.35)'
-                        : 'var(--border-subtle)',
-                      background: 'var(--bg-input)',
-                      opacity: cap.available || degraded ? 1 : 0.45,
+                      borderColor: 'var(--border-hairline)',
+                      opacity: cap.available || degraded ? 1 : 0.42,
                     }}
                   >
-                    {cap.available ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                    ) : degraded ? (
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                    ) : (
-                      <Shield className="h-3.5 w-3.5 shrink-0 opacity-45" />
-                    )}
-                    <span className="font-mono-ui truncate">{key}</span>
+                    <span className="font-mono-ui truncate" style={{ color: 'var(--text-primary)' }}>
+                      {key}
+                    </span>
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{
+                        background: ledColor,
+                        boxShadow: cap.available ? `0 0 8px ${ledColor}` : undefined,
+                      }}
+                    />
                   </div>
                 );
               })}
             </div>
           ) : (
-            <div className="py-6 text-center text-xs opacity-60">
-              {zh ? '等待能力协商...' : 'Awaiting capability handshake...'}
+            <div className="py-8 text-center text-xs opacity-55">
+              {zh ? '等待能力协商...' : 'Awaiting capabilities...'}
             </div>
           )}
         </GlassCard>
       </div>
 
-      {/* Optional Timezone Reminders Summary */}
-      {profile.reminders.length > 0 && (
-        <GlassCard
-          title={zh ? '已配置的定时提醒 (按 IANA 时区触发)' : 'Configured Schedule Reminders'}
-          delay={0.16}
-          rightSlot={
-            <button
-              type="button"
-              onClick={() => onNavigate('settings')}
-              className="text-xs font-medium hover:underline cursor-pointer"
-              style={{ color: 'var(--accent-gold)' }}
-            >
-              {zh ? '编辑提醒 →' : 'Edit →'}
-            </button>
-          }
-        >
-          <div className="grid gap-2.5 md:grid-cols-2">
-            {profile.reminders.map((r) => (
-              <div
-                key={r.id}
-                className="flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs"
-                style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)' }}
-              >
-                <div className="flex items-center gap-2.5">
-                  <Bell className="h-4 w-4" style={{ color: r.enabled ? 'var(--accent-gold)' : 'var(--text-muted)' }} />
-                  <div>
-                    <div className="font-semibold">{r.label}</div>
-                    <div className="text-[11px] opacity-65">{r.message}</div>
+      {/* Row 3: Quick Action Bar + Optional Schedule Reminders */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        {quickJumps.length > 0 && (
+          <GlassCard className={profile.reminders.length > 0 ? 'lg:col-span-7' : 'lg:col-span-12'} delay={0.18}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                {zh ? '快捷直达 (按 Ctrl+K 呼出全局指令栏)' : 'Quick Jump (Press Ctrl+K for Command Palette)'}
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {quickJumps.map((q) => {
+                  const Icon = q.icon;
+                  return (
+                    <button
+                      key={q.nav}
+                      type="button"
+                      onClick={() => onNavigate(q.nav)}
+                      className="btn-canto-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer"
+                    >
+                      <Icon className="h-3.5 w-3.5" style={{ color: 'var(--accent-gold)' }} />
+                      <span>{q.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </GlassCard>
+        )}
+
+        {profile.reminders.length > 0 && (
+          <GlassCard className="lg:col-span-5" delay={0.2}>
+            <div className="divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
+              {profile.reminders.map((r) => (
+                <div
+                  key={r.id}
+                  onClick={() => onNavigate('settings')}
+                  className="canto-row flex cursor-pointer items-center justify-between gap-3 rounded-lg px-1.5 py-1.5 text-xs"
+                  style={{ borderColor: 'var(--border-hairline)' }}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Bell className="h-3.5 w-3.5 shrink-0" style={{ color: r.enabled ? 'var(--accent-gold)' : 'var(--text-muted)' }} />
+                    <div className="min-w-0">
+                      <div className="truncate font-medium">{r.label}</div>
+                      <div className="truncate text-[10.5px] opacity-60">{r.message}</div>
+                    </div>
+                  </div>
+                  <div className="font-mono-ui shrink-0 text-right text-[11px]">
+                    <div style={{ color: 'var(--accent-gold)' }}>{r.timeHHMM}</div>
+                    <div className="text-[9.5px] opacity-55">{r.timezone}</div>
                   </div>
                 </div>
-                <div className="font-mono-ui text-right text-[11px] opacity-75">
-                  <div>{r.timeHHMM}</div>
-                  <div className="text-[10px] opacity-60">{r.timezone}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </GlassCard>
-      )}
+              ))}
+            </div>
+          </GlassCard>
+        )}
+      </div>
     </div>
   );
 };

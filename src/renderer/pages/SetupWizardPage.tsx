@@ -29,6 +29,7 @@ import type {
 } from '@shared/types';
 import { getApi } from '@renderer/lib/api';
 import { GlassCard } from '@renderer/components/GlassCard';
+import { CantoSelect, CantoSwitch } from '@renderer/components/UiPrimitives';
 import type { Lang } from '@renderer/lib/i18n';
 
 interface SetupWizardPageProps {
@@ -397,22 +398,22 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({
             >
               {zh ? '取消' : 'Cancel'}
             </button>
-            <button
-              type="button"
-              onClick={async () => {
-                setImportErr(null);
-                try {
-                  await onImportJson(importText);
-                  setImportOpen(false);
-                  setImportText('');
-                } catch (err) {
-                  setImportErr(err instanceof Error ? err.message : String(err));
-                }
-              }}
-              className="rounded-lg bg-amber-600 px-4 py-1.5 text-xs font-semibold text-white cursor-pointer"
-            >
-              {zh ? '校验并导入' : 'Validate & Import'}
-            </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setImportErr(null);
+                  try {
+                    await onImportJson(importText);
+                    setImportOpen(false);
+                    setImportText('');
+                  } catch (err) {
+                    setImportErr(err instanceof Error ? err.message : String(err));
+                  }
+                }}
+                className="btn-canto-primary rounded-xl px-4 py-1.5 text-xs font-semibold cursor-pointer"
+              >
+                {zh ? '校验并导入' : 'Validate & Import'}
+              </button>
           </div>
         </div>
       )}
@@ -669,15 +670,15 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({
                 <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                   {zh ? '认证方式' : 'Authentication'}
                 </label>
-                <select
+                <CantoSelect
+                  className="mt-1.5"
                   value={authKind}
-                  onChange={(e) => setAuthKind(e.target.value as 'keyFile' | 'agent')}
-                  className="mt-1.5 w-full rounded-xl border px-3 py-2 text-xs outline-none"
-                  style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
-                >
-                  <option value="keyFile">{zh ? '私钥文件 (id_ed25519 / id_rsa)' : 'Private Key File'}</option>
-                  <option value="agent">{zh ? '系统 SSH Agent (无需填路径)' : 'System SSH Agent'}</option>
-                </select>
+                  onChange={setAuthKind}
+                  options={[
+                    { value: 'keyFile', label: zh ? '私钥文件 (id_ed25519 / id_rsa)' : 'Private Key File' },
+                    { value: 'agent', label: zh ? '系统 SSH Agent (无需填路径)' : 'System SSH Agent' },
+                  ]}
+                />
               </div>
 
               {authKind === 'keyFile' && (
@@ -716,18 +717,14 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({
           )}
 
           {routeKind === 'tailscale' && (
-            <label className="mt-4 flex items-center gap-2.5 text-xs cursor-pointer" style={{ color: 'var(--text-secondary)' }}>
-              <input
-                type="checkbox"
-                checked={autoBindTailscale}
-                onChange={(e) => setAutoBindTailscale(e.target.checked)}
-              />
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs" style={{ borderColor: 'var(--border-hairline)', background: 'var(--bg-input)', color: 'var(--text-secondary)' }}>
               <span>
                 {zh
-                  ? '自动绑定本机 Tailscale 源地址 (-b)：如果你同时开启代理/VPN 导致 100.x 路由黑洞，建议勾选此项'
-                  : 'Auto-bind local Tailscale source IP (-b): recommended when running split-tunnel VPNs alongside Tailscale'}
+                  ? '自动绑定本机 Tailscale 源地址 (-b)：同时开代理/VPN 避开 100.x 路由黑洞'
+                  : 'Auto-bind local Tailscale source IP (-b) to bypass split-tunnel VPNs'}
               </span>
-            </label>
+              <CantoSwitch checked={autoBindTailscale} onChange={setAutoBindTailscale} ariaLabel="autoBindTailscale" />
+            </div>
           )}
 
           <div className="mt-4">
@@ -795,10 +792,10 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({
               : 'Runs loopback-only on 127.0.0.1 over SSH forwarding. Disable this if you only need Panel-Only mode.'
           }
         >
-          <label className="flex items-center gap-2.5 text-xs font-medium cursor-pointer" style={{ color: 'var(--text-primary)' }}>
-            <input type="checkbox" checked={opsEnabled} onChange={(e) => setOpsEnabled(e.target.checked)} />
+          <div className="flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs font-medium" style={{ borderColor: 'var(--border-hairline)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}>
             <span>{zh ? '启用宿主机守护进程 (完整仪表盘、服务、文档、日志、备份能力)' : 'Enable Host Ops Daemon (full metrics, services, docs, logs, backups)'}</span>
-          </label>
+            <CantoSwitch checked={opsEnabled} onChange={setOpsEnabled} ariaLabel="opsEnabled" />
+          </div>
 
           {opsEnabled && (
             <>
@@ -823,17 +820,15 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({
                   <label className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                     {zh ? '鉴权凭证获取方式' : 'Token Mode'}
                   </label>
-                  <select
+                  <CantoSelect
+                    className="mt-1.5"
                     value={tokenSource}
-                    onChange={(e) => setTokenSource(e.target.value as 'session-bootstrap' | 'stored-token')}
-                    className="mt-1.5 w-full rounded-xl border px-3 py-2 text-xs outline-none"
-                    style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
-                  >
-                    <option value="session-bootstrap">
-                      {zh ? 'SSH 自动握手获取 (推荐，免手动抄 Token)' : 'SSH Session Bootstrap (Recommended)'}
-                    </option>
-                    <option value="stored-token">{zh ? '手动填写/本机加密保存 Token' : 'Stored Token Reference'}</option>
-                  </select>
+                    onChange={setTokenSource}
+                    options={[
+                      { value: 'session-bootstrap', label: zh ? 'SSH 自动握手获取 (推荐)' : 'SSH Session Bootstrap' },
+                      { value: 'stored-token', label: zh ? '手动/本机加密保存 Token' : 'Stored Token Reference' },
+                    ]}
+                  />
                 </div>
 
                 <div>
@@ -941,25 +936,22 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({
                 : 'The sidebar only renders modules enabled here and advertised by your host daemon.'
             }
           >
-            <div className="grid gap-2.5 sm:grid-cols-3">
+            <div className="grid gap-x-6 gap-y-2 sm:grid-cols-3">
               {(Object.keys(modules) as (keyof ProfileModules)[]).map((key) => (
-                <label
+                <div
                   key={key}
-                  className="flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs cursor-pointer"
-                  style={{
-                    borderColor: modules[key] ? 'var(--border-accent)' : 'var(--border-subtle)',
-                    background: modules[key] ? 'rgba(226, 164, 88, 0.08)' : 'var(--bg-input)',
-                  }}
+                  className="flex items-center justify-between border-b py-2.5 text-xs"
+                  style={{ borderColor: 'var(--border-hairline)' }}
                 >
-                  <span className="font-mono-ui font-medium" style={{ color: 'var(--text-primary)' }}>
+                  <span className="font-mono-ui font-medium" style={{ color: modules[key] ? 'var(--text-primary)' : 'var(--text-muted)' }}>
                     {key}
                   </span>
-                  <input
-                    type="checkbox"
+                  <CantoSwitch
                     checked={modules[key]}
-                    onChange={(e) => setModules((m) => ({ ...m, [key]: e.target.checked }))}
+                    onChange={(next) => setModules((m) => ({ ...m, [key]: next }))}
+                    ariaLabel={key}
                   />
-                </label>
+                </div>
               ))}
             </div>
           </GlassCard>
@@ -991,7 +983,7 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({
               <button
                 type="button"
                 onClick={handleAddPanel}
-                className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3 py-2 text-xs font-semibold text-white cursor-pointer"
+                className="btn-canto-primary flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{zh ? '添加面板' : 'Add Panel'}</span>
@@ -1099,8 +1091,7 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({
           <button
             type="button"
             onClick={() => setStep((s) => Math.min(5, s + 1))}
-            className="flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-semibold text-white cursor-pointer"
-            style={{ background: '#c9853b' }}
+            className="btn-canto-primary flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-semibold cursor-pointer"
           >
             <span>{zh ? '下一步' : 'Next'}</span>
             <ArrowRight className="h-3.5 w-3.5" />
@@ -1110,8 +1101,7 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className="flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-semibold text-white cursor-pointer"
-            style={{ background: 'linear-gradient(135deg, #d79647 0%, #b56e2a 100%)' }}
+            className="btn-canto-primary flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-semibold cursor-pointer"
           >
             <CheckCircle2 className="h-4 w-4" />
             <span>{saving ? (zh ? '保存中...' : 'Saving...') : zh ? '保存并打开控制台' : 'Save & Launch Console'}</span>

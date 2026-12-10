@@ -14,6 +14,7 @@ import { TitleBar } from '@renderer/components/TitleBar';
 import { Sidebar, type NavId } from '@renderer/components/Sidebar';
 import { ToastHost, type ToastItem } from '@renderer/components/ToastHost';
 import { ActionApprovalModal } from '@renderer/components/ActionApprovalModal';
+import { CommandPalette } from '@renderer/components/CommandPalette';
 import { SetupWizardPage } from '@renderer/pages/SetupWizardPage';
 import { OverviewPage } from '@renderer/pages/OverviewPage';
 import { ServicesPage } from '@renderer/pages/ServicesPage';
@@ -110,8 +111,20 @@ export const App: React.FC = () => {
   const [status, setStatus] = useState<HostStatus | null>(null);
   const [pendingAction, setPendingAction] = useState<PreparedAction | null>(null);
   const [committing, setCommitting] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const prevNavRef = useRef<NavId>('overview');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const pushToast = useCallback(
     (tone: ToastItem['tone'], title: string, detail?: string) => {
@@ -262,9 +275,10 @@ export const App: React.FC = () => {
   return (
     <MotionConfig reducedMotion="user">
       <div className="canto-shell flex h-screen w-screen flex-col overflow-hidden">
-        {/* Drifting Ambient Light Orbs */}
+        {/* Whisper Architectural Dot-Matrix + Drifting Ambient Orbs */}
+        <div className="canto-dot-grid pointer-events-none fixed inset-0" aria-hidden="true" />
         <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
-          <div className="ambient-orb-periwinkle absolute -top-24 left-56 h-80 w-80 rounded-full bg-[#7fa2db]/12 blur-3xl" />
+          <div className="ambient-orb-periwinkle absolute -top-24 left-56 h-80 w-80 rounded-full bg-[#84a5db]/12 blur-3xl" />
           <div className="ambient-orb-gold absolute -bottom-28 right-24 h-80 w-80 rounded-full bg-[#e8b366]/11 blur-3xl" />
           <div className="ambient-orb-cyan absolute top-1/2 left-1/3 h-64 w-64 rounded-full bg-sky-400/7 blur-3xl" />
         </div>
@@ -285,6 +299,7 @@ export const App: React.FC = () => {
           onOpenWizard={() => {
             if (activeProfile) navigate('wizard');
           }}
+          onOpenCommand={() => setCommandOpen(true)}
           onClickConnection={() => activeProfile && navigate('services')}
         />
 
@@ -456,6 +471,24 @@ export const App: React.FC = () => {
             </>
           )}
         </div>
+
+        <CommandPalette
+          open={commandOpen}
+          onClose={() => setCommandOpen(false)}
+          lang={settings.language}
+          theme={settings.theme}
+          profiles={profiles}
+          activeProfile={activeProfile}
+          onNavigate={navigate}
+          onSwitchProfile={(id) => void handleSwitchProfile(id)}
+          onReconnect={() => activeProfile && void getApi().connection.reconnect(activeProfile.id).then(setConnection)}
+          onToggleTheme={() =>
+            void handleUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
+          }
+          onToggleLang={() =>
+            void handleUpdateSettings({ language: settings.language === 'zh-CN' ? 'en' : 'zh-CN' })
+          }
+        />
 
         <ActionApprovalModal
           lang={settings.language}

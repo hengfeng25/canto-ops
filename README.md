@@ -21,6 +21,23 @@ Instead of opening public web admin ports or juggling separate SSH terminals, lo
 
 ---
 
+## Interface Preview (Midnight Ink Dark · Editorial Ivory Light · `Ctrl+K` Command Palette)
+
+<table>
+  <tr>
+    <td><img src="./assets/preview-dark.png" alt="Canto Dark Theme Overview" /></td>
+    <td><img src="./assets/preview-light.png" alt="Canto Light Theme Overview" /></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="./assets/preview-command.png" alt="Canto Ctrl+K Command Palette" width="76%" />
+</p>
+
+> Full visual tokens and anti-slop rules are documented in [`DESIGN.md`](./DESIGN.md).
+
+---
+
 ## How Canto Is Different
 
 | Dimension | Traditional SSH Terminals | Self-Hosted Web Panels (1Panel / Cockpit) | **Canto (`canto-ops`)** |

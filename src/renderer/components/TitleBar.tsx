@@ -8,6 +8,7 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  Search,
   Square,
   Sun,
   Wifi,
@@ -29,6 +30,7 @@ interface TitleBarProps {
   connection: ConnectionState | null;
   onSwitchProfile: (id: string) => void;
   onOpenWizard: () => void;
+  onOpenCommand: () => void;
   onClickConnection: () => void;
 }
 
@@ -42,6 +44,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   connection,
   onSwitchProfile,
   onOpenWizard,
+  onOpenCommand,
   onClickConnection,
 }) => {
   const [maximized, setMaximized] = useState(false);
@@ -205,8 +208,23 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         )}
       </div>
 
-      {/* Right: Connection Pill + Lang + Theme + Window Controls */}
+      {/* Right: Command Trigger + Connection Pill + Lang + Theme + Window Controls */}
       <div className="no-drag flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onOpenCommand}
+          className="btn-canto-secondary hidden items-center gap-2 rounded-xl px-2.5 py-1 text-[11px] sm:flex cursor-pointer"
+        >
+          <Search className="h-3 w-3 opacity-60" />
+          <span className="opacity-70">{lang === 'zh-CN' ? '快速指令' : 'Command'}</span>
+          <kbd
+            className="font-mono-ui rounded border px-1 text-[9.5px] opacity-60"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            Ctrl K
+          </kbd>
+        </button>
+
         {activeProfile && (
           <motion.button
             whileHover={{ scale: 1.02 }}

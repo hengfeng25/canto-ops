@@ -1,56 +1,81 @@
 @import "tailwindcss";
 
+/* =====================================================================
+   Canto (canto-ops) — Design System Tokens & Tactile Glass Architecture
+   Follows DESIGN.md (Linear × Raycast × Apple Liquid Glass × Gallery)
+   ===================================================================== */
+
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg-deep: #070a14;
-  --bg-surface: #0d1323;
-  --bg-rail: rgba(11, 16, 30, 0.8);
-  --bg-card: rgba(17, 24, 43, 0.66);
-  --bg-card-hover: rgba(23, 33, 58, 0.8);
-  --bg-input: rgba(9, 13, 24, 0.76);
-  --border-subtle: rgba(148, 169, 204, 0.15);
+  --bg-deep: #060911;
+  --bg-surface: #0b101d;
+  --bg-rail: rgba(10, 14, 26, 0.84);
+  --bg-card: rgba(15, 21, 37, 0.72);
+  --bg-card-hover: rgba(20, 29, 50, 0.84);
+  --bg-elevated: rgba(13, 19, 34, 0.95);
+  --bg-input: rgba(8, 12, 22, 0.76);
+  --bg-row-hover: rgba(132, 165, 219, 0.065);
+
+  --border-hairline: rgba(148, 169, 204, 0.09);
+  --border-subtle: rgba(148, 169, 204, 0.16);
   --border-strong: rgba(148, 169, 204, 0.28);
-  --border-accent: rgba(226, 164, 88, 0.48);
-  --text-primary: #f6f2e9;
-  --text-secondary: #a8b5ce;
-  --text-muted: #6c7a96;
+  --border-accent: rgba(232, 179, 102, 0.48);
+
+  --text-primary: #f6f2ea;
+  --text-secondary: #9eacc6;
+  --text-muted: #647390;
+
   --accent-gold: #e8b366;
-  --accent-periwinkle: #7fa2db;
+  --accent-gold-strong: #d49342;
+  --accent-periwinkle: #84a5db;
   --accent-cyan: #56ccf2;
   --accent-emerald: #34d399;
   --accent-amber: #f59e0b;
   --accent-coral: #fb7185;
-  --shadow-card: 0 14px 36px -10px rgba(2, 5, 16, 0.74), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --shadow-pill: 0 0 26px -4px rgba(127, 162, 219, 0.28), 0 0 16px -4px rgba(232, 179, 102, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  --spotlight-color: rgba(232, 179, 102, 0.12);
-  --spotlight-secondary: rgba(127, 162, 219, 0.1);
+
+  --shadow-card: 0 18px 42px -14px rgba(2, 5, 16, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.065);
+  --shadow-elevated: 0 24px 64px -12px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --shadow-pill: 0 0 28px -6px rgba(132, 165, 219, 0.3), 0 0 18px -6px rgba(232, 179, 102, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  --spotlight-color: rgba(232, 179, 102, 0.125);
+  --spotlight-secondary: rgba(132, 165, 219, 0.1);
+  --dot-grid-color: rgba(148, 169, 204, 0.06);
 }
 
 [data-theme="light"] {
   color-scheme: light;
-  --bg-deep: #f3efe7;
-  --bg-surface: #faf7f1;
-  --bg-rail: rgba(248, 244, 236, 0.86);
-  --bg-card: rgba(255, 253, 249, 0.84);
-  --bg-card-hover: rgba(255, 255, 255, 0.97);
-  --bg-input: rgba(242, 237, 228, 0.92);
-  --border-subtle: rgba(28, 36, 54, 0.1);
-  --border-strong: rgba(28, 36, 54, 0.2);
-  --border-accent: rgba(197, 125, 53, 0.45);
-  --text-primary: #151923;
-  --text-secondary: #4c576c;
-  --text-muted: #7c8699;
-  --accent-gold: #c27c32;
-  --accent-periwinkle: #4b6796;
-  --accent-cyan: #0ea5e9;
+  --bg-deep: #f4f0e8;
+  --bg-surface: #faf7f2;
+  --bg-rail: rgba(248, 245, 238, 0.88);
+  --bg-card: rgba(255, 253, 249, 0.86);
+  --bg-card-hover: rgba(255, 255, 255, 0.98);
+  --bg-elevated: rgba(255, 254, 251, 0.98);
+  --bg-input: rgba(240, 235, 226, 0.86);
+  --bg-row-hover: rgba(20, 24, 34, 0.035);
+
+  --border-hairline: rgba(24, 32, 48, 0.07);
+  --border-subtle: rgba(24, 32, 48, 0.12);
+  --border-strong: rgba(24, 32, 48, 0.22);
+  --border-accent: rgba(184, 115, 42, 0.46);
+
+  --text-primary: #141822;
+  --text-secondary: #4a556b;
+  --text-muted: #7b869b;
+
+  --accent-gold: #b8732a;
+  --accent-gold-strong: #9f5f1e;
+  --accent-periwinkle: #466392;
+  --accent-cyan: #0284c7;
   --accent-emerald: #059669;
   --accent-amber: #d97706;
   --accent-coral: #e11d48;
-  --shadow-card: 0 12px 30px -10px rgba(24, 34, 56, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --shadow-pill: 0 8px 22px -6px rgba(194, 124, 50, 0.24), 0 2px 12px -4px rgba(75, 103, 150, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --spotlight-color: rgba(194, 124, 50, 0.11);
-  --spotlight-secondary: rgba(75, 103, 150, 0.08);
+
+  --shadow-card: 0 12px 32px -12px rgba(24, 34, 56, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --shadow-elevated: 0 24px 56px -14px rgba(24, 34, 56, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  --shadow-pill: 0 8px 22px -6px rgba(184, 115, 42, 0.24), 0 2px 12px -4px rgba(70, 99, 146, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --spotlight-color: rgba(184, 115, 42, 0.1);
+  --spotlight-secondary: rgba(70, 99, 146, 0.08);
+  --dot-grid-color: rgba(24, 32, 48, 0.055);
 }
 
 * {
@@ -88,51 +113,46 @@ body,
   -webkit-app-region: no-drag;
 }
 
-/* Layered Ambient Canvas */
+/* Layered Ambient Canvas + Whisper Dot Grid */
 .canto-shell {
   position: relative;
   background-color: var(--bg-deep);
 }
 
+.canto-dot-grid {
+  background-image: radial-gradient(var(--dot-grid-color) 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 40%, black 35%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 40%, black 35%, transparent 100%);
+}
+
 [data-theme="dark"] .canto-shell {
   background-image:
-    radial-gradient(660px circle at 12% 10%, rgba(127, 162, 219, 0.16), transparent 62%),
-    radial-gradient(560px circle at 88% 16%, rgba(232, 179, 102, 0.12), transparent 60%),
-    radial-gradient(620px circle at 52% 96%, rgba(86, 204, 242, 0.08), transparent 62%);
+    radial-gradient(680px circle at 12% 8%, rgba(132, 165, 219, 0.14), transparent 62%),
+    radial-gradient(560px circle at 88% 14%, rgba(232, 179, 102, 0.11), transparent 60%),
+    radial-gradient(620px circle at 50% 96%, rgba(86, 204, 242, 0.07), transparent 62%);
 }
 
 [data-theme="light"] .canto-shell {
   background-image:
-    radial-gradient(680px circle at 10% 8%, rgba(194, 124, 50, 0.13), transparent 62%),
-    radial-gradient(560px circle at 92% 18%, rgba(75, 103, 150, 0.12), transparent 60%);
+    radial-gradient(680px circle at 10% 8%, rgba(184, 115, 42, 0.11), transparent 62%),
+    radial-gradient(560px circle at 92% 16%, rgba(70, 99, 146, 0.1), transparent 60%);
 }
 
-/* Bilibili Vibecoding Drifting Ambient Orbs */
+/* Drifting Ambient Orbs */
 @keyframes cantoOrbDriftA {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(38px, 22px, 0) scale(1.1);
-  }
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(38px, 22px, 0) scale(1.09); }
 }
 
 @keyframes cantoOrbDriftB {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(-34px, -24px, 0) scale(1.08);
-  }
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-34px, -22px, 0) scale(1.07); }
 }
 
 @keyframes cantoOrbDriftC {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(24px, -28px, 0) scale(1.06);
-  }
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(24px, -26px, 0) scale(1.06); }
 }
 
 .ambient-orb-periwinkle {
@@ -150,7 +170,7 @@ body,
   will-change: transform;
 }
 
-/* Interactive Spotlight Glass Card */
+/* Tactile Glass Card + Cursor-Tracking Aurora Spotlight */
 .glass-card {
   position: relative;
   background: var(--bg-card);
@@ -175,7 +195,7 @@ body,
   background: radial-gradient(
     360px circle at var(--mx, 50%) var(--my, 50%),
     var(--spotlight-color),
-    var(--spotlight-secondary) 42%,
+    var(--spotlight-secondary) 44%,
     transparent 74%
   );
 }
@@ -184,19 +204,30 @@ body,
   opacity: 1;
 }
 
-/* Active Sidebar Pill Shimmer Sweep */
+/* Magic UI-inspired Subtle Traveling Top Border Beam for Hero Cards */
+@keyframes borderBeamSlide {
+  0% { transform: translateX(-100%); opacity: 0; }
+  15% { opacity: 0.9; }
+  85% { opacity: 0.9; }
+  100% { transform: translateX(260%); opacity: 0; }
+}
+
+.hero-border-beam {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 1.5px;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, var(--accent-periwinkle), var(--accent-gold), transparent);
+  animation: borderBeamSlide 5.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* Active Sidebar Pill Sheen */
 @keyframes pillSheen {
-  0% {
-    transform: translateX(-120%) skewX(-18deg);
-    opacity: 0;
-  }
-  25% {
-    opacity: 0.7;
-  }
-  100% {
-    transform: translateX(220%) skewX(-18deg);
-    opacity: 0;
-  }
+  0% { transform: translateX(-120%) skewX(-18deg); opacity: 0; }
+  25% { opacity: 0.72; }
+  100% { transform: translateX(230%) skewX(-18deg); opacity: 0; }
 }
 
 .nav-pill-sheen {
@@ -210,13 +241,95 @@ body,
   -webkit-backdrop-filter: blur(22px);
 }
 
+/* Unified Button Hierarchy (DESIGN.md 4-weight button system) */
+.btn-canto-primary {
+  background: linear-gradient(180deg, #df9f4f 0%, #c17c30 100%);
+  color: #fffdf9;
+  border: 1px solid rgba(255, 232, 194, 0.28);
+  box-shadow: 0 6px 18px -6px rgba(212, 147, 66, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), filter 180ms ease, box-shadow 180ms ease;
+}
+
+.btn-canto-primary:hover:not(:disabled) {
+  filter: brightness(1.07);
+  box-shadow: 0 8px 22px -6px rgba(232, 179, 102, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.36);
+}
+
+.btn-canto-primary:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.btn-canto-secondary {
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 180ms ease, background-color 180ms ease, transform 160ms ease;
+}
+
+.btn-canto-secondary:hover:not(:disabled) {
+  border-color: var(--border-accent);
+  background: var(--bg-card-hover);
+}
+
+.btn-canto-secondary:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.btn-canto-ghost {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.btn-canto-ghost:hover:not(:disabled) {
+  background: var(--bg-row-hover);
+  color: var(--text-primary);
+}
+
+.btn-canto-danger {
+  background: rgba(225, 29, 72, 0.12);
+  color: var(--accent-coral);
+  border: 1px solid rgba(251, 113, 133, 0.34);
+  transition: background-color 180ms ease, border-color 180ms ease, transform 160ms ease;
+}
+
+.btn-canto-danger:hover:not(:disabled) {
+  background: rgba(225, 29, 72, 0.2);
+  border-color: rgba(251, 113, 133, 0.56);
+}
+
+/* Refined Hairline List Rows (replaces nested double-bordered cards) */
+.canto-row {
+  transition: background-color 160ms ease;
+}
+
+.canto-row:hover {
+  background: var(--bg-row-hover);
+}
+
+/* Native Input Consistency */
+.canto-input {
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.canto-input:focus {
+  outline: none;
+  border-color: var(--border-accent);
+  box-shadow: 0 0 0 3px rgba(232, 179, 102, 0.14);
+}
+
 /* Multi-ring Breathing Status Halo */
 @keyframes haloPulse {
   0%, 100% {
-    box-shadow: 0 0 0 2px rgba(127, 162, 219, 0.48), 0 0 18px rgba(86, 204, 242, 0.32), 0 0 8px rgba(232, 179, 102, 0.38);
+    box-shadow: 0 0 0 2px rgba(132, 165, 219, 0.46), 0 0 18px rgba(86, 204, 242, 0.3), 0 0 8px rgba(232, 179, 102, 0.35);
   }
   50% {
-    box-shadow: 0 0 0 3px rgba(232, 179, 102, 0.72), 0 0 26px rgba(127, 162, 219, 0.5), 0 0 14px rgba(232, 179, 102, 0.55);
+    box-shadow: 0 0 0 3px rgba(232, 179, 102, 0.72), 0 0 26px rgba(132, 165, 219, 0.5), 0 0 14px rgba(232, 179, 102, 0.55);
   }
 }
 
@@ -233,7 +346,8 @@ body,
   .ambient-orb-gold,
   .ambient-orb-cyan,
   .status-halo-online,
-  .nav-pill-sheen {
+  .nav-pill-sheen,
+  .hero-border-beam {
     animation: none;
   }
 }
@@ -248,7 +362,7 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 169, 204, 0.24);
+  background: rgba(148, 169, 204, 0.22);
   border-radius: 999px;
 }
 

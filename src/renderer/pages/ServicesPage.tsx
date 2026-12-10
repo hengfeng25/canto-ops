@@ -20,6 +20,7 @@ import type {
 } from '@shared/types';
 import { getApi } from '@renderer/lib/api';
 import { GlassCard } from '@renderer/components/GlassCard';
+import { StatusPill } from '@renderer/components/UiPrimitives';
 import type { Lang } from '@renderer/lib/i18n';
 
 interface ServicesPageProps {
@@ -74,7 +75,11 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
     try {
       const json = await getApi().diagnostics.exportRedacted(profile.id);
       await navigator.clipboard?.writeText(json);
-      onToast('success', zh ? '已复制脱敏诊断报告' : 'Redacted diagnostics copied', zh ? '所有密钥与令牌均已自动脱敏' : 'All credentials and tokens stripped');
+      onToast(
+        'success',
+        zh ? '已复制脱敏诊断报告' : 'Redacted diagnostics copied',
+        zh ? '所有密钥与令牌均已自动脱敏' : 'All credentials and tokens stripped',
+      );
     } catch (err) {
       onToast('error', zh ? '导出失败' : 'Export failed', err instanceof Error ? err.message : String(err));
     }
@@ -85,6 +90,7 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
   return (
     <div className="space-y-4 pb-8">
       <GlassCard
+        heroBeam
         title={zh ? '服务与容器生命周期' : 'Services & Container Lifecycle'}
         subtitle={
           zh
@@ -96,8 +102,7 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
             <button
               type="button"
               onClick={onRefresh}
-              className="flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs hover:border-[var(--border-accent)] cursor-pointer"
-              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-secondary)' }}
+              className="btn-canto-secondary flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span>{zh ? '刷新状态' : 'Refresh'}</span>
@@ -107,7 +112,7 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
                 type="button"
                 disabled={preparingId === 'host.shutdown'}
                 onClick={() => prepare('host.shutdown', { kind: 'host.shutdown' })}
-                className="flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/12 px-3 py-1.5 text-xs font-semibold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                className="btn-canto-danger flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold cursor-pointer"
               >
                 <Power className="h-3.5 w-3.5" />
                 <span>{zh ? '安全关机' : 'Graceful Shutdown'}</span>
@@ -117,42 +122,27 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
         }
       >
         {status && status.services.length > 0 ? (
-          <div className="space-y-2.5">
+          <div className="-mx-2 divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
             {status.services.map((svc) => {
               const inCooldown = Boolean(svc.cooldownUntil && new Date(svc.cooldownUntil).getTime() > Date.now());
               return (
                 <div
                   key={svc.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5"
-                  style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)' }}
+                  className="canto-row flex flex-wrap items-center justify-between gap-3 rounded-xl px-3 py-3.5"
+                  style={{ borderColor: 'var(--border-hairline)' }}
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
                         {svc.name}
                       </span>
-                      <span className="font-mono-ui rounded bg-slate-400/12 px-1.5 py-0.5 text-[10px] opacity-70">
+                      <span
+                        className="font-mono-ui rounded-md px-1.5 py-0.5 text-[10px]"
+                        style={{ background: 'var(--bg-input)', color: 'var(--text-muted)' }}
+                      >
                         {svc.provider}
                       </span>
-                      <span
-                        className="rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
-                        style={{
-                          background:
-                            svc.state === 'running'
-                              ? 'rgba(52, 211, 153, 0.15)'
-                              : svc.state === 'degraded' || svc.state === 'restarting'
-                              ? 'rgba(245, 158, 11, 0.15)'
-                              : 'rgba(251, 113, 133, 0.15)',
-                          color:
-                            svc.state === 'running'
-                              ? 'var(--accent-emerald)'
-                              : svc.state === 'degraded' || svc.state === 'restarting'
-                              ? 'var(--accent-amber)'
-                              : 'var(--accent-coral)',
-                        }}
-                      >
-                        {svc.state}
-                      </span>
+                      <StatusPill state={svc.state} />
                     </div>
                     {svc.message && (
                       <div className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
@@ -160,7 +150,7 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
                       </div>
                     )}
                     {inCooldown && (
-                      <div className="mt-1 text-[11px] text-amber-400">
+                      <div className="font-mono-ui mt-1 text-[11px]" style={{ color: 'var(--accent-amber)' }}>
                         {zh ? `冷却保护生效至 ${svc.cooldownUntil}` : `Cooldown active until ${svc.cooldownUntil}`}
                       </div>
                     )}
@@ -172,8 +162,8 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
                         type="button"
                         disabled={Boolean(preparingId) || inCooldown}
                         onClick={() => prepare(`${svc.id}:start`, { kind: 'service.start', serviceId: svc.id })}
-                        className="flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium hover:border-emerald-400/50 disabled:opacity-40 cursor-pointer"
-                        style={{ borderColor: 'var(--border-subtle)', color: 'var(--accent-emerald)' }}
+                        className="btn-canto-secondary flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-medium disabled:opacity-40 cursor-pointer"
+                        style={{ color: 'var(--accent-emerald)' }}
                       >
                         <Play className="h-3.5 w-3.5" />
                         <span>{zh ? '启动' : 'Start'}</span>
@@ -184,8 +174,8 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
                         type="button"
                         disabled={Boolean(preparingId) || inCooldown}
                         onClick={() => prepare(`${svc.id}:restart`, { kind: 'service.restart', serviceId: svc.id })}
-                        className="flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium hover:border-amber-400/50 disabled:opacity-40 cursor-pointer"
-                        style={{ borderColor: 'var(--border-subtle)', color: 'var(--accent-gold)' }}
+                        className="btn-canto-secondary flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-medium disabled:opacity-40 cursor-pointer"
+                        style={{ color: 'var(--accent-gold)' }}
                       >
                         <RotateCw className="h-3.5 w-3.5" />
                         <span>{zh ? '重启' : 'Restart'}</span>
@@ -196,15 +186,14 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
                         type="button"
                         disabled={Boolean(preparingId) || inCooldown}
                         onClick={() => prepare(`${svc.id}:stop`, { kind: 'service.stop', serviceId: svc.id })}
-                        className="flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium hover:border-rose-400/50 disabled:opacity-40 cursor-pointer"
-                        style={{ borderColor: 'var(--border-subtle)', color: 'var(--accent-coral)' }}
+                        className="btn-canto-danger flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-medium disabled:opacity-40 cursor-pointer"
                       >
                         <Square className="h-3 w-3" />
                         <span>{zh ? '停止' : 'Stop'}</span>
                       </button>
                     )}
                     {!svc.allowStart && !svc.allowRestart && !svc.allowStop && (
-                      <span className="text-[11px] opacity-50">{zh ? '只读监控' : 'Read-only'}</span>
+                      <span className="font-mono-ui text-[11px] opacity-45">{zh ? '只读监控' : 'Read-only'}</span>
                     )}
                   </div>
                 </div>
@@ -218,7 +207,6 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
         )}
       </GlassCard>
 
-      {/* Connection Diagnostics */}
       <GlassCard
         title={zh ? '连接诊断与脱敏排错包' : 'Connection Diagnostics & Redacted Export'}
         subtitle={zh ? '逐层分离探测 SSH 路由、动态端口转发、守护进程健康与能力协商' : 'Isolates SSH, forwarding, daemon auth, and capability checks'}
@@ -229,7 +217,7 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
               type="button"
               disabled={diagBusy}
               onClick={runDiagnose}
-              className="flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
+              className="btn-canto-primary flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
             >
               <Stethoscope className="h-3.5 w-3.5" />
               <span>{diagBusy ? (zh ? '诊断中...' : 'Running...') : zh ? '运行全链路诊断' : 'Run Diagnostics'}</span>
@@ -237,8 +225,7 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
             <button
               type="button"
               onClick={exportDiag}
-              className="flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs hover:border-[var(--border-accent)] cursor-pointer"
-              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+              className="btn-canto-secondary flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
               <span>{zh ? '复制脱敏报告' : 'Copy Redacted JSON'}</span>
@@ -247,31 +234,34 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
         }
       >
         {diag ? (
-          <div className="space-y-2">
+          <div className="-mx-2 divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
             {diag.checks.map((c) => (
               <div
                 key={c.id}
-                className="flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs"
-                style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)' }}
+                className="canto-row flex items-start justify-between gap-3 rounded-xl px-3 py-3 text-xs"
+                style={{ borderColor: 'var(--border-hairline)' }}
               >
-                {c.status === 'passed' ? (
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-                ) : (
-                  <AlertTriangle
-                    className="mt-0.5 h-4 w-4 shrink-0"
-                    style={{ color: c.status === 'failed' ? 'var(--accent-coral)' : 'var(--accent-amber)' }}
-                  />
-                )}
-                <div>
-                  <div className="font-semibold">{c.label}</div>
-                  <div className="mt-0.5 opacity-75">{c.message}</div>
+                <div className="flex items-start gap-2.5">
+                  {c.status === 'passed' ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                  ) : (
+                    <AlertTriangle
+                      className="mt-0.5 h-4 w-4 shrink-0"
+                      style={{ color: c.status === 'failed' ? 'var(--accent-coral)' : 'var(--accent-amber)' }}
+                    />
+                  )}
+                  <div>
+                    <div className="font-semibold">{c.label}</div>
+                    <div className="mt-0.5 opacity-70">{c.message}</div>
+                  </div>
                 </div>
+                <StatusPill state={c.status} />
               </div>
             ))}
           </div>
         ) : (
-          <div className="py-5 text-center text-xs opacity-60">
-            {zh ? '点击上方“运行全链路诊断”检查 SSH 隧道与守护进程每一层状态。' : 'Click Run Diagnostics to inspect every transport & API layer.'}
+          <div className="py-6 text-center text-xs opacity-55">
+            {zh ? '点击上方“运行全链路诊断”逐层核验 SSH 隧道与守护进程状态。' : 'Click Run Diagnostics to inspect every transport & API layer.'}
           </div>
         )}
       </GlassCard>

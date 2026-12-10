@@ -47,9 +47,14 @@ export const ActionApprovalModal: React.FC<ActionApprovalModalProps> = ({
             initial={{ opacity: 0, scale: 0.95, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
-            className="glass-card w-full max-w-md rounded-2xl p-5"
-            style={{ borderColor: isDanger ? 'var(--accent-coral)' : 'var(--border-accent)' }}
+            className="glass-card relative w-full max-w-md overflow-hidden rounded-2xl p-5"
+            style={{
+              background: 'var(--bg-elevated)',
+              borderColor: isDanger ? 'var(--accent-coral)' : 'var(--border-accent)',
+              boxShadow: 'var(--shadow-elevated)',
+            }}
           >
+            <div className="hero-border-beam" aria-hidden="true" />
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <div

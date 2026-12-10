@@ -3,6 +3,7 @@ import { CheckCircle2, Cpu, Save, Sliders } from 'lucide-react';
 import type { AgentConfig, HostProfile, HostStatus, JsonObject, ModelState, PreparedAction } from '@shared/types';
 import { getApi } from '@renderer/lib/api';
 import { GlassCard } from '@renderer/components/GlassCard';
+import { CantoSelect } from '@renderer/components/UiPrimitives';
 import type { Lang } from '@renderer/lib/i18n';
 
 interface ModelPageProps {
@@ -145,27 +146,26 @@ export const ModelPage: React.FC<ModelPageProps> = ({
           agentConfig && (
             <div className="flex items-center gap-2">
               {status && status.services.length > 0 && (
-                <select
+                <CantoSelect
+                  className="w-48"
                   value={restartSvcId}
-                  onChange={(e) => setRestartSvcId(e.target.value)}
-                  className="rounded-xl border px-2.5 py-1.5 text-xs outline-none"
-                  style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-secondary)' }}
-                >
-                  <option value="">{zh ? '保存后不重启服务' : 'Save only (no restart)'}</option>
-                  {status.services
-                    .filter((s) => s.allowRestart)
-                    .map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {zh ? `保存后重启 ${s.name}` : `Restart ${s.name} after save`}
-                      </option>
-                    ))}
-                </select>
+                  onChange={setRestartSvcId}
+                  options={[
+                    { value: '', label: zh ? '保存后不重启服务' : 'Save only (no restart)' },
+                    ...status.services
+                      .filter((s) => s.allowRestart)
+                      .map((s) => ({
+                        value: s.id,
+                        label: zh ? `保存后重启 ${s.name}` : `Restart ${s.name}`,
+                      })),
+                  ]}
+                />
               )}
               <button
                 type="button"
                 disabled={busy}
                 onClick={handleSaveConfig}
-                className="flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                className="btn-canto-primary flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-semibold cursor-pointer"
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>{zh ? '应用参数' : 'Apply Config'}</span>

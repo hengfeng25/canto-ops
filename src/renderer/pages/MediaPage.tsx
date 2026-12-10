@@ -111,7 +111,7 @@ export const MediaPage: React.FC<MediaPageProps> = ({ lang, profile, onToast }) 
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
+              className="btn-canto-primary flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
             >
               <Upload className="h-3.5 w-3.5" />
               <span>{zh ? '上传素材' : 'Upload Media'}</span>
@@ -146,7 +146,7 @@ export const MediaPage: React.FC<MediaPageProps> = ({ lang, profile, onToast }) 
                       <button
                         type="button"
                         onClick={() => handleSaveTitle(item)}
-                        className="rounded-lg bg-amber-600 px-2 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                        className="btn-canto-primary rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
                       >
                         OK
                       </button>

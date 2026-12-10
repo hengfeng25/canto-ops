@@ -3,6 +3,7 @@ import { FileText, Folder, GitCommit as GitCommitIcon } from 'lucide-react';
 import type { HostProfile, MemoryCommit, MemoryDiff, MemoryEntry, MemoryFile } from '@shared/types';
 import { getApi } from '@renderer/lib/api';
 import { GlassCard } from '@renderer/components/GlassCard';
+import { CantoSegmented } from '@renderer/components/UiPrimitives';
 import type { Lang } from '@renderer/lib/i18n';
 
 interface MemoryPageProps {
@@ -89,31 +90,16 @@ export const MemoryPage: React.FC<MemoryPageProps> = ({ lang, profile, onToast }
 
   return (
     <div className="space-y-4 pb-8">
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => setTab('tree')}
-          className="rounded-xl border px-4 py-2 text-xs font-semibold cursor-pointer"
-          style={{
-            borderColor: tab === 'tree' ? 'var(--border-accent)' : 'var(--border-subtle)',
-            background: tab === 'tree' ? 'rgba(226, 164, 88, 0.14)' : 'var(--bg-card)',
-            color: tab === 'tree' ? 'var(--accent-gold)' : 'var(--text-secondary)',
-          }}
-        >
-          {zh ? '工作区文件树' : 'Workspace Tree'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('git')}
-          className="rounded-xl border px-4 py-2 text-xs font-semibold cursor-pointer"
-          style={{
-            borderColor: tab === 'git' ? 'var(--border-accent)' : 'var(--border-subtle)',
-            background: tab === 'git' ? 'rgba(226, 164, 88, 0.14)' : 'var(--bg-card)',
-            color: tab === 'git' ? 'var(--accent-gold)' : 'var(--text-secondary)',
-          }}
-        >
-          {zh ? 'Git 提交与变更 Diff' : 'Git History & Diffs'}
-        </button>
+      <div>
+        <CantoSegmented
+          groupId="memory-tabs"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'tree', label: zh ? '工作区文件树' : 'Workspace Tree' },
+            { value: 'git', label: zh ? 'Git 提交与变更 Diff' : 'Git History & Diffs' },
+          ]}
+        />
       </div>
 
       {tab === 'tree' ? (

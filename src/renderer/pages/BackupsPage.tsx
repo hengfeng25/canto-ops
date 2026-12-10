@@ -65,6 +65,7 @@ export const BackupsPage: React.FC<BackupsPageProps> = ({
   return (
     <div className="space-y-4 pb-8">
       <GlassCard
+        heroBeam
         title={zh ? '宿主机快照备份与本地校验' : 'Host Backups & SHA-256 Verification'}
         subtitle={
           zh
@@ -76,16 +77,14 @@ export const BackupsPage: React.FC<BackupsPageProps> = ({
             <button
               type="button"
               onClick={() => void load()}
-              className="flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs hover:border-[var(--border-accent)] cursor-pointer"
-              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+              className="btn-canto-secondary flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
               onClick={() => void getApi().backups.openFolder()}
-              className="flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs hover:border-[var(--border-accent)] cursor-pointer"
-              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+              className="btn-canto-secondary flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs cursor-pointer"
             >
               <FolderOpen className="h-3.5 w-3.5" />
               <span>{zh ? '打开本地目录' : 'Open Folder'}</span>
@@ -94,7 +93,7 @@ export const BackupsPage: React.FC<BackupsPageProps> = ({
               type="button"
               disabled={creating}
               onClick={handleCreate}
-              className="flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
+              className="btn-canto-primary flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{zh ? '创建新备份' : 'Create Snapshot'}</span>
@@ -115,12 +114,12 @@ export const BackupsPage: React.FC<BackupsPageProps> = ({
           </div>
         )}
 
-        <div className="space-y-2.5">
+        <div className="-mx-2 divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
           {backups.map((b) => (
             <div
               key={b.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 text-xs"
-              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)' }}
+              className="canto-row flex flex-wrap items-center justify-between gap-3 rounded-xl px-3 py-3 text-xs"
+              style={{ borderColor: 'var(--border-hairline)' }}
             >
               <div className="flex items-center gap-3 min-w-0">
                 <Archive className="h-4 w-4 shrink-0" style={{ color: 'var(--accent-gold)' }} />
@@ -141,8 +140,7 @@ export const BackupsPage: React.FC<BackupsPageProps> = ({
               <button
                 type="button"
                 onClick={() => handleDownload(b.id)}
-                className="flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium hover:border-[var(--border-accent)] cursor-pointer"
-                style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+                className="btn-canto-secondary flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>{zh ? '下载到本地' : 'Download'}</span>

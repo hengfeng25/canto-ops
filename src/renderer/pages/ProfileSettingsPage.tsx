@@ -11,6 +11,7 @@ import type {
 } from '@shared/types';
 import { getApi } from '@renderer/lib/api';
 import { GlassCard } from '@renderer/components/GlassCard';
+import { CantoSwitch } from '@renderer/components/UiPrimitives';
 import type { Lang } from '@renderer/lib/i18n';
 
 interface ProfileSettingsPageProps {
@@ -120,6 +121,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
   return (
     <div className="space-y-4 pb-10">
       <GlassCard
+        heroBeam
         title={zh ? '当前主机配置与模块开关' : 'Active Profile & Module Toggles'}
         subtitle={`id: ${profile.id} · preset: ${profile.preset}`}
         rightSlot={
@@ -127,8 +129,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
             <button
               type="button"
               onClick={handleExport}
-              className="flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs hover:border-[var(--border-accent)] cursor-pointer"
-              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+              className="btn-canto-secondary flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs cursor-pointer"
             >
               <Copy className="h-3.5 w-3.5" />
               <span>{zh ? '导出脱敏 JSON' : 'Export Sanitized'}</span>
@@ -137,7 +138,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
               type="button"
               disabled={saving}
               onClick={handleSave}
-              className="flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-1.5 text-xs font-semibold text-white cursor-pointer"
+              className="btn-canto-primary flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-semibold cursor-pointer"
             >
               <Save className="h-3.5 w-3.5" />
               <span>{zh ? '保存配置' : 'Save Profile'}</span>
@@ -147,199 +148,192 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
       >
         <div className="grid gap-3 md:grid-cols-2">
           <div>
-            <label className="text-xs opacity-70">{zh ? '主机名称' : 'Profile Name'}</label>
+            <label className="text-xs opacity-65">{zh ? '主机名称' : 'Profile Name'}</label>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="mt-1 w-full rounded-xl border px-3 py-2 text-xs outline-none"
-              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
+              className="canto-input mt-1.5 w-full rounded-xl px-3 py-2 text-xs"
             />
           </div>
           <div>
-            <label className="text-xs opacity-70">{zh ? '描述备注' : 'Description'}</label>
+            <label className="text-xs opacity-65">{zh ? '描述备注' : 'Description'}</label>
             <input
               value={desc}
               onChange={(e) => setDesc(e.target.value)}
-              className="mt-1 w-full rounded-xl border px-3 py-2 text-xs outline-none"
-              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
+              className="canto-input mt-1.5 w-full rounded-xl px-3 py-2 text-xs"
             />
           </div>
         </div>
 
-        <div className="mt-4 grid gap-2 sm:grid-cols-3">
+        <div className="mt-5 grid gap-x-6 gap-y-2 border-t pt-4 sm:grid-cols-3" style={{ borderColor: 'var(--border-hairline)' }}>
           {(Object.keys(modules) as (keyof ProfileModules)[]).map((k) => (
-            <label
+            <div
               key={k}
-              className="flex items-center justify-between rounded-xl border px-3 py-2 text-xs cursor-pointer"
-              style={{
-                borderColor: modules[k] ? 'var(--border-accent)' : 'var(--border-subtle)',
-                background: 'var(--bg-input)',
-              }}
+              className="flex items-center justify-between border-b py-2 text-xs"
+              style={{ borderColor: 'var(--border-hairline)' }}
             >
-              <span className="font-mono-ui">{k}</span>
-              <input
-                type="checkbox"
+              <span className="font-mono-ui" style={{ color: modules[k] ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                {k}
+              </span>
+              <CantoSwitch
                 checked={modules[k]}
-                onChange={(e) => setModules((m) => ({ ...m, [k]: e.target.checked }))}
+                onChange={(next) => setModules((m) => ({ ...m, [k]: next }))}
+                ariaLabel={k}
               />
-            </label>
-          ))}
-        </div>
-      </GlassCard>
-
-      {/* Custom Web Panels Editor */}
-      <GlassCard
-        title={zh ? '自定义 Web 面板列表' : 'Custom Web Panels'}
-        subtitle={zh ? '支持任意远端回环端口通过 SSH 动态转发并沙盒内嵌' : 'Any remote localhost port forwarded dynamically over SSH'}
-      >
-        <div className="space-y-2">
-          {panels.map((p) => (
-            <div
-              key={p.id}
-              className="flex items-center justify-between rounded-xl border px-3 py-2 text-xs"
-              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)' }}
-            >
-              <div>
-                <span className="font-semibold">{p.name}</span>
-                <span className="font-mono-ui ml-2 opacity-60">
-                  {p.kind === 'ssh-forward' ? `${p.remoteHost}:${p.remotePort}${p.path}` : p.directUrl}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPanels((prev) => prev.filter((x) => x.id !== p.id))}
-                className="text-rose-400 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
             </div>
           ))}
         </div>
-        <div className="mt-3 grid gap-2 md:grid-cols-4">
-          <input
-            value={newPanelName}
-            onChange={(e) => setNewPanelName(e.target.value)}
-            placeholder={zh ? '面板名称' : 'Panel Name'}
-            className="rounded-xl border px-3 py-2 text-xs outline-none md:col-span-2"
-            style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
-          />
-          <input
-            type="number"
-            value={newPanelPort}
-            onChange={(e) => setNewPanelPort(Number(e.target.value))}
-            className="font-mono-ui rounded-xl border px-3 py-2 text-xs outline-none"
-            style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
-          />
-          <button
-            type="button"
-            onClick={addPanel}
-            className="flex items-center justify-center gap-1 rounded-xl border px-3 py-2 text-xs font-medium hover:border-[var(--border-accent)] cursor-pointer"
-            style={{ borderColor: 'var(--border-strong)', color: 'var(--accent-gold)' }}
-          >
-            <Plus className="h-3.5 w-3.5" /> {zh ? '添加' : 'Add'}
-          </button>
-        </div>
       </GlassCard>
 
-      {/* Optional Timezone-Aware Reminders */}
-      <GlassCard
-        title={zh ? '自定义时区定时提醒（可选）' : 'Optional Timezone-Aware Reminders'}
-        subtitle={
-          zh
-            ? '例如夜间维护提醒、备份提醒或关机倒计时，默认空白，按需自由配置 IANA 时区。'
-            : 'Schedule maintenance, backup, or quiet-hour notices in any IANA timezone (empty by default).'
-        }
-      >
-        <div className="space-y-2">
-          {reminders.map((r) => (
-            <div
-              key={r.id}
-              className="flex items-center justify-between rounded-xl border px-3 py-2 text-xs"
-              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)' }}
-            >
-              <div className="flex items-center gap-2">
-                <Bell className="h-3.5 w-3.5" style={{ color: 'var(--accent-gold)' }} />
-                <span className="font-semibold">{r.label}</span>
-                <span className="font-mono-ui opacity-65">
-                  {r.timeHHMM} ({r.timezone})
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReminders((prev) => prev.filter((x) => x.id !== r.id))}
-                className="text-rose-400 cursor-pointer"
+      <div className="grid gap-4 lg:grid-cols-2">
+        <GlassCard
+          title={zh ? '自定义 Web 面板' : 'Custom Web Panels'}
+          subtitle={zh ? '远端回环端口经 SSH 动态转发并沙盒内嵌' : 'Remote localhost ports forwarded over SSH'}
+          delay={0.05}
+        >
+          <div className="-mx-2 divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
+            {panels.map((p) => (
+              <div
+                key={p.id}
+                className="canto-row flex items-center justify-between rounded-xl px-3 py-2.5 text-xs"
+                style={{ borderColor: 'var(--border-hairline)' }}
               >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ))}
-        </div>
-        <div className="mt-3 grid gap-2 md:grid-cols-4">
-          <input
-            value={newRemLabel}
-            onChange={(e) => setNewRemLabel(e.target.value)}
-            placeholder={zh ? '提醒标题' : 'Reminder Label'}
-            className="rounded-xl border px-3 py-2 text-xs outline-none"
-            style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
-          />
-          <input
-            value={newRemTime}
-            onChange={(e) => setNewRemTime(e.target.value)}
-            placeholder="22:00"
-            className="font-mono-ui rounded-xl border px-3 py-2 text-xs outline-none"
-            style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
-          />
-          <input
-            value={newRemTz}
-            onChange={(e) => setNewRemTz(e.target.value)}
-            placeholder="Asia/Shanghai or UTC"
-            className="font-mono-ui rounded-xl border px-3 py-2 text-xs outline-none"
-            style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
-          />
-          <button
-            type="button"
-            onClick={addReminder}
-            className="flex items-center justify-center gap-1 rounded-xl border px-3 py-2 text-xs font-medium hover:border-[var(--border-accent)] cursor-pointer"
-            style={{ borderColor: 'var(--border-strong)', color: 'var(--accent-gold)' }}
-          >
-            <Plus className="h-3.5 w-3.5" /> {zh ? '添加提醒' : 'Add'}
-          </button>
-        </div>
-      </GlassCard>
+                <div>
+                  <span className="font-semibold">{p.name}</span>
+                  <span className="font-mono-ui ml-2 opacity-55">
+                    {p.kind === 'ssh-forward' ? `${p.remoteHost}:${p.remotePort}${p.path}` : p.directUrl}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPanels((prev) => prev.filter((x) => x.id !== p.id))}
+                  className="btn-canto-ghost rounded-lg p-1 text-rose-400 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 grid gap-2 border-t pt-3 sm:grid-cols-4" style={{ borderColor: 'var(--border-hairline)' }}>
+            <input
+              value={newPanelName}
+              onChange={(e) => setNewPanelName(e.target.value)}
+              placeholder={zh ? '面板名称' : 'Panel Name'}
+              className="canto-input rounded-xl px-3 py-2 text-xs sm:col-span-2"
+            />
+            <input
+              type="number"
+              value={newPanelPort}
+              onChange={(e) => setNewPanelPort(Number(e.target.value))}
+              className="canto-input font-mono-ui rounded-xl px-3 py-2 text-xs"
+            />
+            <button
+              type="button"
+              onClick={addPanel}
+              className="btn-canto-secondary flex items-center justify-center gap-1 rounded-xl px-3 py-2 text-xs font-medium cursor-pointer"
+              style={{ color: 'var(--accent-gold)' }}
+            >
+              <Plus className="h-3.5 w-3.5" /> {zh ? '添加' : 'Add'}
+            </button>
+          </div>
+        </GlassCard>
 
-      {/* Global Desktop Preferences + Import/Danger */}
+        <GlassCard
+          title={zh ? '自定义时区定时提醒' : 'Timezone-Aware Reminders'}
+          subtitle={zh ? '按 IANA 时区触发，同日防重复推送' : 'IANA timezone notices with per-day dedup'}
+          delay={0.08}
+        >
+          <div className="-mx-2 divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
+            {reminders.map((r) => (
+              <div
+                key={r.id}
+                className="canto-row flex items-center justify-between rounded-xl px-3 py-2.5 text-xs"
+                style={{ borderColor: 'var(--border-hairline)' }}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Bell className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent-gold)' }} />
+                  <span className="truncate font-semibold">{r.label}</span>
+                  <span className="font-mono-ui shrink-0 opacity-60">
+                    {r.timeHHMM} ({r.timezone})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReminders((prev) => prev.filter((x) => x.id !== r.id))}
+                  className="btn-canto-ghost rounded-lg p-1 text-rose-400 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 grid gap-2 border-t pt-3 sm:grid-cols-4" style={{ borderColor: 'var(--border-hairline)' }}>
+            <input
+              value={newRemLabel}
+              onChange={(e) => setNewRemLabel(e.target.value)}
+              placeholder={zh ? '提醒标题' : 'Label'}
+              className="canto-input rounded-xl px-3 py-2 text-xs"
+            />
+            <input
+              value={newRemTime}
+              onChange={(e) => setNewRemTime(e.target.value)}
+              placeholder="22:50"
+              className="canto-input font-mono-ui rounded-xl px-3 py-2 text-xs"
+            />
+            <input
+              value={newRemTz}
+              onChange={(e) => setNewRemTz(e.target.value)}
+              placeholder="Asia/Shanghai"
+              className="canto-input font-mono-ui rounded-xl px-3 py-2 text-xs"
+            />
+            <button
+              type="button"
+              onClick={addReminder}
+              className="btn-canto-secondary flex items-center justify-center gap-1 rounded-xl px-3 py-2 text-xs font-medium cursor-pointer"
+              style={{ color: 'var(--accent-gold)' }}
+            >
+              <Plus className="h-3.5 w-3.5" /> {zh ? '添加' : 'Add'}
+            </button>
+          </div>
+        </GlassCard>
+      </div>
+
       <div className="grid gap-4 md:grid-cols-2">
-        <GlassCard title={zh ? '桌面客户端偏好设置' : 'Desktop Preferences'}>
-          <div className="space-y-2.5 text-xs">
+        <GlassCard title={zh ? '桌面客户端偏好设置' : 'Desktop Preferences'} delay={0.11}>
+          <div className="divide-y text-xs" style={{ borderColor: 'var(--border-hairline)' }}>
             {(
               [
                 ['closeToTray', zh ? '点击关闭时最小化到系统托盘（保持隧道在线）' : 'Minimize to system tray on close'],
                 ['autoStart', zh ? '开机自动启动 Canto' : 'Launch Canto at OS login'],
                 ['notifyServiceDown', zh ? '受管服务异常时弹出桌面通知' : 'Notify when a managed service degrades'],
                 ['notifyReminders', zh ? '启用时区定时提醒通知' : 'Enable scheduled timezone reminders'],
-                ['notifyHighResource', zh ? 'CPU/内存/磁盘水位过高时预警' : 'Notify on high CPU/RAM/Disk usage'],
+                ['notifyHighResource', zh ? 'CPU/内存/磁盘水位过高时预警' : 'Notify on high resource usage'],
               ] as [keyof GlobalSettings, string][]
             ).map(([k, label]) => (
-              <label key={k} className="flex items-center justify-between gap-3 cursor-pointer">
+              <div
+                key={k}
+                className="flex items-center justify-between gap-3 py-2.5"
+                style={{ borderColor: 'var(--border-hairline)' }}
+              >
                 <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
-                <input
-                  type="checkbox"
+                <CantoSwitch
                   checked={Boolean(globalSettings[k])}
-                  onChange={(e) => void onUpdateSettings({ [k]: e.target.checked })}
+                  onChange={(next) => void onUpdateSettings({ [k]: next })}
+                  ariaLabel={label}
                 />
-              </label>
+              </div>
             ))}
           </div>
         </GlassCard>
 
-        <GlassCard title={zh ? '导入配置与生命周期操作' : 'Import & Maintenance'}>
+        <GlassCard title={zh ? '导入配置与生命周期' : 'Import & Lifecycle'} delay={0.14}>
           <textarea
             value={importJson}
             onChange={(e) => setImportJson(e.target.value)}
-            rows={4}
+            rows={5}
             placeholder={zh ? '粘贴任意脱敏 HostProfile JSON 快速导入新主机...' : 'Paste any sanitized HostProfile JSON to import...'}
-            className="font-mono-ui w-full rounded-xl border p-2.5 text-[11px] outline-none"
-            style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-deep)', color: 'var(--text-primary)' }}
+            className="canto-input font-mono-ui w-full rounded-xl p-3 text-[11px]"
+            style={{ background: 'var(--bg-deep)' }}
           />
           <div className="mt-3 flex flex-wrap gap-2">
             <button
@@ -349,15 +343,14 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                 await onImportProfile(importJson);
                 setImportJson('');
               }}
-              className="flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium disabled:opacity-40 cursor-pointer"
-              style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+              className="btn-canto-secondary flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-medium disabled:opacity-40 cursor-pointer"
             >
               <Upload className="h-3.5 w-3.5" /> {zh ? '导入主机' : 'Import'}
             </button>
             <button
               type="button"
               onClick={() => void onDeleteProfile(profile.id)}
-              className="flex items-center gap-1.5 rounded-xl border border-rose-500/40 px-3 py-1.5 text-xs font-medium text-rose-400 cursor-pointer"
+              className="btn-canto-danger flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-medium cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" /> {zh ? '删除当前配置' : 'Delete Profile'}
             </button>

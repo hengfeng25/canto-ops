@@ -134,7 +134,7 @@ export const MessagingPage: React.FC<MessagingPageProps> = ({ lang, profile, onT
             type="button"
             disabled={sending || !activeConv || !text.trim() || check.blockedBy.length > 0}
             onClick={handleSend}
-            className="flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40 cursor-pointer"
+            className="btn-canto-primary flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-40 cursor-pointer"
           >
             <Send className="h-3.5 w-3.5" />
             <span>{zh ? '发送' : 'Send'}</span>

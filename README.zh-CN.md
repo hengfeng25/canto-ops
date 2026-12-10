@@ -21,6 +21,23 @@
 
 ---
 
+## 界面实拍（午夜墨蓝暗色 · 画廊象牙浅色 · `Ctrl+K` 全局指令栏）
+
+<table>
+  <tr>
+    <td><img src="./assets/preview-dark.png" alt="Canto 午夜墨蓝主题总览" /></td>
+    <td><img src="./assets/preview-light.png" alt="Canto 画廊象牙浅色主题" /></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="./assets/preview-command.png" alt="Canto Ctrl+K 全局快速指令栏" width="76%" />
+</p>
+
+> 完整视觉令牌、间距栅格与动效规范见项目视觉宪法 [`DESIGN.md`](./DESIGN.md)。
+
+---
+
 ## 与传统 SSH 终端和 Web 面板有何不同？
 
 | 对比维度 | 传统 SSH 终端客户端 | 传统自托管 Web 面板 (1Panel / Cockpit) | **Canto (`canto-ops`)** |
