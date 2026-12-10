@@ -1,0 +1,30 @@
+appId: org.cantoops.desktop
+productName: Canto
+copyright: Copyright © 2026 Canto Contributors
+directories:
+  output: release
+files:
+  - dist-electron/**/*
+  - dist-renderer/**/*
+  - package.json
+extraResources:
+  - from: build/canto.ico
+    to: icons/canto.ico
+  - from: build/canto.png
+    to: icons/canto.png
+  - from: build/canto-tray.png
+    to: icons/canto-tray.png
+asar: true
+afterPack: scripts/stamp-win-icon.cjs
+win:
+  signAndEditExecutable: false
+  icon: build/canto.ico
+  target:
+    - target: portable
+      arch:
+        - x64
+    - target: dir
+      arch:
+        - x64
+portable:
+  artifactName: "canto-ops-portable-${version}.exe"

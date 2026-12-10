@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "id": "example-docker-systemd",
+  "name": "Example Docker Node",
+  "preset": "docker-systemd",
+  "accentColor": "#EB8B53",
+  "avatarLabel": "DK",
+  "routes": [
+    {
+      "id": "docker-alias",
+      "label": "OpenSSH alias",
+      "kind": "direct",
+      "mode": "sshConfig",
+      "sshConfigAlias": "example-docker",
+      "auth": {
+        "kind": "sshConfig"
+      }
+    },
+    {
+      "id": "direct",
+      "label": "Fallback SSH",
+      "kind": "direct",
+      "mode": "explicit",
+      "host": "198.51.100.20",
+      "port": 22,
+      "username": "opsuser",
+      "auth": {
+        "kind": "agent"
+      }
+    }
+  ],
+  "ops": {
+    "enabled": true,
+    "tokenSource": "session-bootstrap",
+    "remoteHost": "127.0.0.1",
+    "remotePort": 18090
+  },
+  "modules": {
+    "services": true,
+    "documents": false,
+    "memory": false,
+    "model": false,
+    "media": false,
+    "messaging": false,
+    "logs": true,
+    "backups": true,
+    "panels": false
+  },
+  "panels": [],
+  "guardrails": [],
+  "reminders": []
+}

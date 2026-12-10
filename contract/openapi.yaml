@@ -1,0 +1,1132 @@
+openapi: '3.1.0'
+info:
+  title: 'Canto Host Ops API'
+  version: '1.0.0'
+  description: >-
+    Daemon API used over an SSH-forwarded connection. All operations use a bearer token issued
+    by the daemon or retrieved from the desktop credential store.
+servers:
+  - url: 'http://127.0.0.1:18090'
+    description: 'Default daemon loopback listener.'
+security:
+  - OpsBearer: []
+paths:
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: 'Read daemon health and identity.'
+      description: 'Returns the daemon identity for the authenticated SSH-forwarded session.'
+      responses:
+        '200':
+          description: 'Daemon health and stable host ID.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/capabilities:
+    get:
+      operationId: getCapabilities
+      summary: 'Discover daemon capabilities.'
+      description: >-
+        Availability describes the current host configuration and runtime. Desktop profile
+        module switches and panels are managed by the desktop client.
+      responses:
+        '200':
+          description: 'Current capability flags and authorized log sources.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Capabilities' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/status:
+    get:
+      operationId: getStatus
+      summary: 'Read resources and service states.'
+      description: 'An empty services array is valid when service inspection is unavailable.'
+      responses:
+        '200':
+          description: 'Current readings and configured services.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HostStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/actions/prepare:
+    post:
+      operationId: prepareAction
+      summary: 'Prepare an action for review.'
+      description: >-
+        Checks current authorization, capability and cooldown. Returns a short-lived
+        acknowledgement nonce bound to the authenticated session and the exact action.
+        Preparation does not execute the action.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '201':
+          description: 'Action details to present for acknowledgement.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PreparedAction' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/actions/{id}/commit:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: commitAction
+      summary: 'Acknowledge and commit a prepared action.'
+      description: >-
+        Only the authenticated session that prepared the job may commit it. Validate the nonce,
+        expiry and current authorization before enqueueing. An accepted commit is idempotent.
+        Repeating it with the same session and nonce returns the current job without enqueueing
+        it again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CommitActionInput' }
+      responses:
+        '200':
+          description: 'Current snapshot of the accepted job.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/jobs/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: getJob
+      summary: 'Read the current job state.'
+      description: 'Jobs are visible only to their owning authenticated session.'
+      responses:
+        '200':
+          description: 'Job snapshot.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/documents:
+    get:
+      operationId: listDocuments
+      summary: 'List registered documents.'
+      responses:
+        '200':
+          description: 'Configured document summaries.'
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DocumentSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/documents/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: getDocument
+      summary: 'Read a registered document.'
+      responses:
+        '200':
+          description: 'Contents and current revision.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentRecord' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      operationId: saveDocument
+      summary: 'Replace the contents of a writable document.'
+      description: >-
+        Compare revision to the current document and write atomically. An outdated revision
+        returns revision_conflict.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DocumentSaveInput' }
+      responses:
+        '200':
+          description: 'Saved contents and resulting revision.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentRecord' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/memory/tree:
+    get:
+      operationId: getMemoryTree
+      summary: 'List the children of a memory directory.'
+      description: 'Entries carry opaque IDs and display paths relative to the configured memory root.'
+      parameters:
+        - name: parentId
+          in: query
+          description: 'Directory ID. Omit for the memory root.'
+          required: false
+          schema: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: 'Immediate children of the directory.'
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/MemoryEntry' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/memory/files/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: readMemoryFile
+      summary: 'Read a text file by memory ID.'
+      responses:
+        '200':
+          description: 'Contents and current revision.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MemoryFile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/memory/history:
+    get:
+      operationId: getMemoryHistory
+      summary: 'Read Git history for memory.'
+      description: 'Commits are ordered newest first.'
+      parameters:
+        - name: limit
+          in: query
+          description: 'Maximum number of commits.'
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: 'Recent commits.'
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/MemoryCommit' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/memory/diff:
+    get:
+      operationId: getMemoryDiff
+      summary: 'Read the Git diff for a memory commit.'
+      description: >-
+        Returns a unified diff against the first parent, or against an empty tree for a root
+        commit. The diff is scoped to the configured memory root.
+      parameters:
+        - name: commitHash
+          in: query
+          description: 'Full Git commit hash.'
+          required: true
+          schema:
+            type: string
+            pattern: '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+      responses:
+        '200':
+          description: 'Commit hash and patch.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MemoryDiff' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/model:
+    get:
+      operationId: getModel
+      summary: 'Read the active model preset and available presets.'
+      responses:
+        '200':
+          description: 'Current model state and selectable presets.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModelState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: switchModelPreset
+      summary: 'Select a configured model preset.'
+      description: 'Compare revision and apply the change atomically. An outdated revision returns revision_conflict.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SwitchModelPresetInput' }
+      responses:
+        '200':
+          description: 'Resulting model state and revision.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModelState' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/agent-config:
+    get:
+      operationId: getAgentConfig
+      summary: 'Read editable agent configuration.'
+      responses:
+        '200':
+          description: 'Allowlisted public settings and their revision.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentConfig' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: patchAgentConfig
+      summary: 'Update editable agent configuration.'
+      description: >-
+        Compare revision, validate the allowlisted top-level keys and replace each supplied
+        value atomically. Omitted keys retain their values. When restartServiceId is supplied
+        and authorized, include a prepared restart that the client can acknowledge separately.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PatchAgentConfigInput' }
+      responses:
+        '200':
+          description: 'Saved configuration and an optional prepared restart.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PatchAgentConfigResult' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/media:
+    get:
+      operationId: listMedia
+      summary: 'List indexed media.'
+      responses:
+        '200':
+          description: 'Media metadata.'
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/MediaItem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: uploadMedia
+      summary: 'Add a media item.'
+      description: >-
+        Decode the base64 payload, validate its media type and index the uploaded content. An
+        oversized payload returns payload_too_large.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MediaUploadInput' }
+      responses:
+        '201':
+          description: 'Metadata for the uploaded item.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaItem' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/media/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      operationId: updateMedia
+      summary: 'Update media metadata.'
+      description: 'Compare revision before applying the supplied fields. An outdated revision returns revision_conflict.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MediaPatch' }
+      responses:
+        '200':
+          description: 'Resulting metadata and revision.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaItem' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: removeMedia
+      summary: 'Delete a media item.'
+      description: 'Repeating deletion of an absent item returns the same success status.'
+      responses:
+        '204':
+          description: 'The item is absent.'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/media/{id}/thumbnail:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: getMediaThumbnail
+      summary: 'Read the thumbnail for an exact media revision.'
+      description: 'A stale revision returns revision_conflict. A revision with no thumbnail returns not_found.'
+      parameters:
+        - name: revision
+          in: query
+          description: 'Exact media revision.'
+          required: true
+          schema: { $ref: '#/components/schemas/Revision' }
+      responses:
+        '200':
+          description: 'Thumbnail for use as an image source.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaThumbnail' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/messaging/conversations:
+    get:
+      operationId: listConversations
+      summary: 'List available conversations.'
+      description: 'Conversations are ordered by most recent activity first. Included messages are ordered oldest first.'
+      responses:
+        '200':
+          description: 'Available conversations with recent messages.'
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Conversation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/messaging/send:
+    post:
+      operationId: sendMessage
+      summary: 'Send a text message to a known conversation.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendMessageInput' }
+      responses:
+        '201':
+          description: 'Accepted outgoing message.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/backups:
+    get:
+      operationId: listBackups
+      summary: 'List downloadable backups.'
+      description: 'Backups are ordered newest first.'
+      responses:
+        '200':
+          description: 'Backup metadata.'
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/BackupSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: prepareBackup
+      summary: 'Prepare the creation of a backup.'
+      description: >-
+        Equivalent to preparing the backup.create action. Commit the returned job ID and
+        acknowledgement nonce to start creating the backup.
+      responses:
+        '201':
+          description: 'Backup action details to present for acknowledgement.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PreparedAction' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/backups/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: downloadBackup
+      summary: 'Stream a backup archive.'
+      responses:
+        '200':
+          description: 'Archive bytes. Content-Disposition carries the suggested filename.'
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+            Content-Length:
+              schema:
+                type: integer
+                minimum: 0
+          content:
+            application/octet-stream: {}
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/logs:
+    get:
+      operationId: streamLogs
+      summary: 'Stream live log entries using server-sent events.'
+      description: >-
+        Each entry is an SSE event named log. Its id is the log entry ID and its data field
+        contains one JSON LogEntry. Comment lines may be sent as heartbeats. Reconnecting opens
+        a live stream.
+      parameters:
+        - name: sources
+          in: query
+          description: 'Authorized log source IDs as repeated query parameters.'
+          required: true
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/Id' }
+            minItems: 1
+            uniqueItems: true
+          style: form
+          explode: true
+      responses:
+        '200':
+          description: 'UTF-8 server-sent event stream.'
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+      x-sse-events:
+        log:
+          data: { $ref: '#/components/schemas/LogEntry' }
+components:
+  securitySchemes:
+    OpsBearer:
+      type: http
+      scheme: bearer
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+  responses:
+    InvalidRequest:
+      description: 'The request is malformed or contains unsupported values.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Unauthorized:
+      description: 'The bearer token is missing, invalid or expired.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Forbidden:
+      description: 'The authenticated session may not perform the operation.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: 'The resource is unavailable to this session or does not exist.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: 'A revision, approval or cooldown prevented the operation. Read the error code for the cause.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    PayloadTooLarge:
+      description: 'The payload exceeded the daemon limit.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    UnsupportedMediaType:
+      description: 'The daemon rejected the media type.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Unavailable:
+      description: 'The requested capability is currently unavailable.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Error:
+      description: 'The operation failed.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    Id:
+      type: string
+      pattern: >-
+        ^(?:[a-z0-9]+(?:-[a-z0-9]+)*|[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$
+      maxLength: 128
+    NonEmptyString:
+      type: string
+      minLength: 1
+    Revision:
+      type: string
+      minLength: 1
+      description: 'Opaque optimistic-concurrency token.'
+    Timestamp:
+      type: string
+      format: date-time
+    JsonObject:
+      type: object
+      additionalProperties: { $ref: '#/components/schemas/JsonValue' }
+    JsonValue:
+      anyOf:
+        - type: [string, number, boolean, 'null']
+        - type: array
+          items: { $ref: '#/components/schemas/JsonValue' }
+        - { $ref: '#/components/schemas/JsonObject' }
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [invalid_request, unauthorized, forbidden, not_found, capability_unavailable, revision_conflict, cooldown_active, approval_expired, invalid_approval, unsupported_media_type, payload_too_large, internal_error]
+        message: { $ref: '#/components/schemas/NonEmptyString' }
+        details: { $ref: '#/components/schemas/JsonObject' }
+    Health:
+      type: object
+      additionalProperties: false
+      required: [apiVersion, daemonVersion, hostId, status]
+      properties:
+        apiVersion:
+          type: string
+          const: v1
+        daemonVersion: { $ref: '#/components/schemas/NonEmptyString' }
+        hostId: { $ref: '#/components/schemas/Id' }
+        status:
+          type: string
+          enum: [ok, degraded]
+    CapabilityAvailability:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [available]
+          properties:
+            available:
+              type: boolean
+              const: true
+        - type: object
+          additionalProperties: false
+          required: [available, reasonCode]
+          properties:
+            available:
+              type: boolean
+              const: false
+            reasonCode:
+              type: string
+              enum: [disabled, not_configured, unsupported, temporarily_unavailable]
+            message:
+              type: string
+    ServiceProvider:
+      type: string
+      enum: [systemd, docker, command]
+    LogProvider:
+      type: string
+      enum: [systemd, docker, file]
+    LogSource:
+      type: object
+      additionalProperties: false
+      required: [id, label, provider]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        label: { $ref: '#/components/schemas/NonEmptyString' }
+        provider: { $ref: '#/components/schemas/LogProvider' }
+    Capabilities:
+      type: object
+      additionalProperties: false
+      required: [modules, logSources]
+      properties:
+        modules:
+          type: object
+          additionalProperties: false
+          required: [status, services, documents, memory, model, agentConfig, media, messaging, logs, backups, hostShutdown]
+          properties:
+            status: { $ref: '#/components/schemas/CapabilityAvailability' }
+            services: { $ref: '#/components/schemas/CapabilityAvailability' }
+            documents: { $ref: '#/components/schemas/CapabilityAvailability' }
+            memory: { $ref: '#/components/schemas/CapabilityAvailability' }
+            model: { $ref: '#/components/schemas/CapabilityAvailability' }
+            agentConfig: { $ref: '#/components/schemas/CapabilityAvailability' }
+            media: { $ref: '#/components/schemas/CapabilityAvailability' }
+            messaging: { $ref: '#/components/schemas/CapabilityAvailability' }
+            logs: { $ref: '#/components/schemas/CapabilityAvailability' }
+            backups: { $ref: '#/components/schemas/CapabilityAvailability' }
+            hostShutdown: { $ref: '#/components/schemas/CapabilityAvailability' }
+        logSources:
+          type: array
+          items: { $ref: '#/components/schemas/LogSource' }
+    ResourceUsage:
+      type: object
+      additionalProperties: false
+      required: [cpuPercent, memoryUsedBytes, memoryTotalBytes, diskUsedBytes, diskTotalBytes]
+      properties:
+        cpuPercent:
+          type: number
+          minimum: 0
+          maximum: 100
+        memoryUsedBytes:
+          type: integer
+          minimum: 0
+        memoryTotalBytes:
+          type: integer
+          minimum: 0
+        diskUsedBytes:
+          type: integer
+          minimum: 0
+        diskTotalBytes:
+          type: integer
+          minimum: 0
+    ServiceStatus:
+      type: object
+      additionalProperties: false
+      required: [id, name, provider, state, allowStart, allowStop, allowRestart]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/NonEmptyString' }
+        provider: { $ref: '#/components/schemas/ServiceProvider' }
+        state:
+          type: string
+          enum: [running, stopped, restarting, degraded, failed, unknown]
+        allowStart:
+          type: boolean
+        allowStop:
+          type: boolean
+        allowRestart:
+          type: boolean
+        message:
+          type: string
+        cooldownUntil: { $ref: '#/components/schemas/Timestamp' }
+    HostStatus:
+      type: object
+      additionalProperties: false
+      required: [hostId, hostname, sampledAt, uptimeSeconds, resources, services]
+      properties:
+        hostId: { $ref: '#/components/schemas/Id' }
+        hostname: { $ref: '#/components/schemas/NonEmptyString' }
+        sampledAt: { $ref: '#/components/schemas/Timestamp' }
+        uptimeSeconds:
+          type: integer
+          minimum: 0
+        resources: { $ref: '#/components/schemas/ResourceUsage' }
+        services:
+          type: array
+          items: { $ref: '#/components/schemas/ServiceStatus' }
+    ActionRequest:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind, serviceId]
+          properties:
+            kind:
+              type: string
+              enum: [service.start, service.stop, service.restart]
+            serviceId: { $ref: '#/components/schemas/Id' }
+        - type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind:
+              type: string
+              enum: [host.shutdown, backup.create]
+    PreparedAction:
+      type: object
+      additionalProperties: false
+      required: [jobId, action, summary, ackNonce, expiresAt]
+      properties:
+        jobId: { $ref: '#/components/schemas/Id' }
+        action: { $ref: '#/components/schemas/ActionRequest' }
+        summary: { $ref: '#/components/schemas/NonEmptyString' }
+        ackNonce: { $ref: '#/components/schemas/NonEmptyString' }
+        expiresAt: { $ref: '#/components/schemas/Timestamp' }
+    CommitActionInput:
+      type: object
+      additionalProperties: false
+      required: [ackNonce]
+      properties:
+        ackNonce: { $ref: '#/components/schemas/NonEmptyString' }
+    Job:
+      type: object
+      additionalProperties: false
+      required: [id, action, createdAt, updatedAt, status]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        action: { $ref: '#/components/schemas/ActionRequest' }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        updatedAt: { $ref: '#/components/schemas/Timestamp' }
+        status:
+          type: string
+          enum: [prepared, queued, running, succeeded, failed, expired]
+        finishedAt: { $ref: '#/components/schemas/Timestamp' }
+        backupId: { $ref: '#/components/schemas/Id' }
+        error: { $ref: '#/components/schemas/ApiError' }
+      allOf:
+        - if:
+            properties:
+              status:
+                const: succeeded
+          then:
+            required: [finishedAt]
+            properties:
+              error: false
+        - if:
+            properties:
+              status:
+                type: string
+                enum: [failed, expired]
+          then:
+            required: [finishedAt, error]
+            properties:
+              backupId: false
+        - if:
+            properties:
+              status:
+                type: string
+                enum: [prepared, queued, running]
+          then:
+            properties:
+              finishedAt: false
+              error: false
+              backupId: false
+    DocumentFormat:
+      type: string
+      enum: [markdown, yaml, json, text]
+    DocumentSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, format, writable, revision, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        title: { $ref: '#/components/schemas/NonEmptyString' }
+        format: { $ref: '#/components/schemas/DocumentFormat' }
+        writable:
+          type: boolean
+        revision: { $ref: '#/components/schemas/Revision' }
+        updatedAt: { $ref: '#/components/schemas/Timestamp' }
+    DocumentRecord:
+      type: object
+      additionalProperties: false
+      required: [id, title, format, writable, revision, updatedAt, content]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        title: { $ref: '#/components/schemas/NonEmptyString' }
+        format: { $ref: '#/components/schemas/DocumentFormat' }
+        writable:
+          type: boolean
+        revision: { $ref: '#/components/schemas/Revision' }
+        updatedAt: { $ref: '#/components/schemas/Timestamp' }
+        content:
+          type: string
+    DocumentSaveInput:
+      type: object
+      additionalProperties: false
+      required: [revision, content]
+      properties:
+        revision: { $ref: '#/components/schemas/Revision' }
+        content:
+          type: string
+    MemoryEntry:
+      type: object
+      additionalProperties: false
+      required: [id, name, path, kind]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/NonEmptyString' }
+        path:
+          type: string
+          pattern: '^(?!/).+'
+          description: 'Display path relative to the configured memory root.'
+        kind:
+          type: string
+          enum: [directory, file]
+    MemoryFile:
+      type: object
+      additionalProperties: false
+      required: [id, name, path, revision, content]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/NonEmptyString' }
+        path:
+          type: string
+          pattern: '^(?!/).+'
+          description: 'Display path relative to the configured memory root.'
+        revision: { $ref: '#/components/schemas/Revision' }
+        content:
+          type: string
+    MemoryCommit:
+      type: object
+      additionalProperties: false
+      required: [hash, summary, committedAt]
+      properties:
+        hash:
+          type: string
+          pattern: '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+        summary: { $ref: '#/components/schemas/NonEmptyString' }
+        committedAt: { $ref: '#/components/schemas/Timestamp' }
+    MemoryDiff:
+      type: object
+      additionalProperties: false
+      required: [commitHash, patch]
+      properties:
+        commitHash:
+          type: string
+          pattern: '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+        patch:
+          type: string
+    ModelPreset:
+      type: object
+      additionalProperties: false
+      required: [id, name, provider, model]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/NonEmptyString' }
+        provider: { $ref: '#/components/schemas/NonEmptyString' }
+        model: { $ref: '#/components/schemas/NonEmptyString' }
+        baseUrl:
+          type: string
+          format: uri
+          pattern: '^https?://'
+      description: 'Public preset metadata suitable for display.'
+    ModelState:
+      type: object
+      additionalProperties: false
+      required: [revision, activePresetId, presets]
+      properties:
+        revision: { $ref: '#/components/schemas/Revision' }
+        activePresetId:
+          anyOf:
+            - { $ref: '#/components/schemas/Id' }
+            - type: 'null'
+        presets:
+          type: array
+          items: { $ref: '#/components/schemas/ModelPreset' }
+    SwitchModelPresetInput:
+      type: object
+      additionalProperties: false
+      required: [revision, presetId]
+      properties:
+        revision: { $ref: '#/components/schemas/Revision' }
+        presetId: { $ref: '#/components/schemas/Id' }
+    AgentConfig:
+      type: object
+      additionalProperties: false
+      required: [revision, name, settings]
+      properties:
+        revision: { $ref: '#/components/schemas/Revision' }
+        name: { $ref: '#/components/schemas/NonEmptyString' }
+        settings:
+          $ref: '#/components/schemas/JsonObject'
+          description: 'Allowlisted editable settings with credential material removed.'
+    PatchAgentConfigInput:
+      type: object
+      additionalProperties: false
+      required: [revision, changes]
+      properties:
+        revision: { $ref: '#/components/schemas/Revision' }
+        changes: { $ref: '#/components/schemas/JsonObject' }
+        restartServiceId: { $ref: '#/components/schemas/Id' }
+    PatchAgentConfigResult:
+      type: object
+      additionalProperties: false
+      required: [config]
+      properties:
+        config: { $ref: '#/components/schemas/AgentConfig' }
+        restartAction: { $ref: '#/components/schemas/PreparedAction' }
+    MediaKind:
+      type: string
+      enum: [image, audio, video]
+    MediaItem:
+      type: object
+      additionalProperties: false
+      required: [id, title, kind, mimeType, sizeBytes, revision, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        title: { $ref: '#/components/schemas/NonEmptyString' }
+        description:
+          type: string
+        kind: { $ref: '#/components/schemas/MediaKind' }
+        mimeType: { $ref: '#/components/schemas/NonEmptyString' }
+        sizeBytes:
+          type: integer
+          minimum: 0
+        revision: { $ref: '#/components/schemas/Revision' }
+        updatedAt: { $ref: '#/components/schemas/Timestamp' }
+    MediaThumbnail:
+      type: object
+      additionalProperties: false
+      required: [itemId, revision, dataUrl]
+      properties:
+        itemId: { $ref: '#/components/schemas/Id' }
+        revision: { $ref: '#/components/schemas/Revision' }
+        dataUrl:
+          type: string
+          pattern: '^data:image/(?:png|jpeg|webp|svg\+xml)[;,]'
+          description: 'Self-contained image data URL for use as an image source.'
+    MediaUploadInput:
+      type: object
+      additionalProperties: false
+      required: [title, kind, mimeType, contentBase64]
+      properties:
+        title: { $ref: '#/components/schemas/NonEmptyString' }
+        description:
+          type: string
+        kind: { $ref: '#/components/schemas/MediaKind' }
+        mimeType: { $ref: '#/components/schemas/NonEmptyString' }
+        contentBase64:
+          type: string
+          minLength: 4
+          contentEncoding: base64
+    MediaPatch:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: { $ref: '#/components/schemas/Revision' }
+        title: { $ref: '#/components/schemas/NonEmptyString' }
+        description:
+          type: string
+          description: 'An empty string clears the description.'
+    Message:
+      type: object
+      additionalProperties: false
+      required: [id, conversationId, direction, text, sentAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        conversationId: { $ref: '#/components/schemas/Id' }
+        direction:
+          type: string
+          enum: [incoming, outgoing]
+        text: { $ref: '#/components/schemas/NonEmptyString' }
+        sentAt: { $ref: '#/components/schemas/Timestamp' }
+    Conversation:
+      type: object
+      additionalProperties: false
+      required: [id, label, kind, updatedAt, messages]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        label: { $ref: '#/components/schemas/NonEmptyString' }
+        kind:
+          type: string
+          enum: [direct, group]
+        updatedAt: { $ref: '#/components/schemas/Timestamp' }
+        messages:
+          type: array
+          items: { $ref: '#/components/schemas/Message' }
+    SendMessageInput:
+      type: object
+      additionalProperties: false
+      required: [conversationId, text]
+      properties:
+        conversationId: { $ref: '#/components/schemas/Id' }
+        text: { $ref: '#/components/schemas/NonEmptyString' }
+    BackupSummary:
+      type: object
+      additionalProperties: false
+      required: [id, filename, createdAt, sizeBytes]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        filename:
+          type: string
+          pattern: '^(?!\.{1,2}$)[^/\\]+$'
+          description: 'Archive filename without a directory.'
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        sizeBytes:
+          type: integer
+          minimum: 0
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+    LogEntry:
+      type: object
+      additionalProperties: false
+      required: [id, sourceId, timestamp, level, message]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        sourceId: { $ref: '#/components/schemas/Id' }
+        timestamp: { $ref: '#/components/schemas/Timestamp' }
+        level:
+          type: string
+          enum: [debug, info, warn, error, unknown]
+        message:
+          type: string

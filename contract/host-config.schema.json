@@ -1,0 +1,350 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HostConfig",
+  "description": "Configuration for /etc/canto-ops/config.yaml. Omitted sections inherit preset defaults. Explicit lists replace preset lists, and an explicit section replaces its preset section. IDs must be unique within each collection.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["preset"],
+  "properties": {
+    "preset": { "enum": ["minimal-vps", "docker-systemd", "resident-os"] },
+    "services": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/ServiceConfig" }
+    },
+    "documents": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/DocumentConfig" }
+    },
+    "memory": { "$ref": "#/$defs/MemoryConfig" },
+    "model": { "$ref": "#/$defs/ModelConfig" },
+    "media": { "$ref": "#/$defs/MediaConfig" },
+    "messaging": { "$ref": "#/$defs/MessagingConfig" },
+    "backups": { "$ref": "#/$defs/BackupsConfig" },
+    "logs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/LogSourceConfig" }
+    },
+    "actions": { "$ref": "#/$defs/ActionsConfig" }
+  },
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "pattern": "^(?:[a-z0-9]+(?:-[a-z0-9]+)*|[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$",
+      "maxLength": 128
+    },
+    "NonEmptyString": { "type": "string", "minLength": 1 },
+    "AbsolutePath": { "type": "string", "pattern": "^/" },
+    "DocumentFormat": { "enum": ["markdown", "yaml", "json", "text"] },
+    "ServiceConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "provider", "allowStart", "allowStop", "allowRestart"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "name": { "$ref": "#/$defs/NonEmptyString" },
+        "provider": { "enum": ["systemd", "docker", "command"] },
+        "unit": { "$ref": "#/$defs/NonEmptyString" },
+        "container": { "$ref": "#/$defs/NonEmptyString" },
+        "statusCommand": { "$ref": "#/$defs/NonEmptyString" },
+        "startCommand": { "$ref": "#/$defs/NonEmptyString" },
+        "stopCommand": { "$ref": "#/$defs/NonEmptyString" },
+        "restartCommand": { "$ref": "#/$defs/NonEmptyString" },
+        "allowStart": { "type": "boolean" },
+        "allowStop": { "type": "boolean" },
+        "allowRestart": { "type": "boolean" },
+        "cooldownSeconds": { "type": "integer", "minimum": 0, "default": 0 }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["provider"],
+            "properties": {
+              "provider": { "const": "systemd" }
+            }
+          },
+          "then": {
+            "required": ["unit"],
+            "properties": { "container": false }
+          }
+        },
+        {
+          "if": {
+            "required": ["provider"],
+            "properties": {
+              "provider": { "const": "docker" }
+            }
+          },
+          "then": {
+            "required": ["container"],
+            "properties": { "unit": false }
+          }
+        },
+        {
+          "if": {
+            "required": ["provider"],
+            "properties": {
+              "provider": { "const": "command" }
+            }
+          },
+          "then": {
+            "required": ["statusCommand"],
+            "properties": { "unit": false, "container": false },
+            "allOf": [
+              {
+                "if": {
+                  "required": ["allowStart"],
+                  "properties": {
+                    "allowStart": { "const": true }
+                  }
+                },
+                "then": { "required": ["startCommand"] }
+              },
+              {
+                "if": {
+                  "required": ["allowStop"],
+                  "properties": {
+                    "allowStop": { "const": true }
+                  }
+                },
+                "then": { "required": ["stopCommand"] }
+              },
+              {
+                "if": {
+                  "required": ["allowRestart"],
+                  "properties": {
+                    "allowRestart": { "const": true }
+                  }
+                },
+                "then": { "required": ["restartCommand"] }
+              }
+            ]
+          },
+          "else": {
+            "properties": { "statusCommand": false, "startCommand": false, "stopCommand": false, "restartCommand": false }
+          }
+        }
+      ]
+    },
+    "DocumentConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "path", "format", "writable"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "title": { "$ref": "#/$defs/NonEmptyString" },
+        "path": { "$ref": "#/$defs/AbsolutePath" },
+        "format": { "$ref": "#/$defs/DocumentFormat" },
+        "writable": { "type": "boolean" }
+      }
+    },
+    "MemoryConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "rootDir": { "$ref": "#/$defs/AbsolutePath" },
+        "gitRepoDir": { "$ref": "#/$defs/AbsolutePath" }
+      },
+      "if": {
+        "required": ["enabled"],
+        "properties": {
+          "enabled": { "const": true }
+        }
+      },
+      "then": { "required": ["rootDir"] }
+    },
+    "ModelConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "configPath": { "$ref": "#/$defs/AbsolutePath" },
+        "providerPresets": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ProviderPreset" }
+        }
+      },
+      "if": {
+        "required": ["enabled"],
+        "properties": {
+          "enabled": { "const": true }
+        }
+      },
+      "then": { "required": ["configPath", "providerPresets"] }
+    },
+    "ProviderPreset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "provider", "model"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "name": { "$ref": "#/$defs/NonEmptyString" },
+        "provider": { "$ref": "#/$defs/NonEmptyString" },
+        "model": { "$ref": "#/$defs/NonEmptyString" },
+        "baseUrl": { "type": "string", "format": "uri", "pattern": "^https?://" },
+        "credentialRef": { "$ref": "#/$defs/NonEmptyString", "description": "Host-local credential reference." }
+      }
+    },
+    "MediaConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "dir": { "$ref": "#/$defs/AbsolutePath" },
+        "indexFile": { "$ref": "#/$defs/AbsolutePath" }
+      },
+      "if": {
+        "required": ["enabled"],
+        "properties": {
+          "enabled": { "const": true }
+        }
+      },
+      "then": { "required": ["dir"] }
+    },
+    "MessagingConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "adapter"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "adapter": { "enum": ["none", "onebot-ws", "webhook", "command"] },
+        "endpoint": { "type": "string", "format": "uri" },
+        "command": { "$ref": "#/$defs/NonEmptyString" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["enabled"],
+            "properties": {
+              "enabled": { "const": true }
+            }
+          },
+          "then": {
+            "properties": {
+              "adapter": { "enum": ["onebot-ws", "webhook", "command"] }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["adapter"],
+            "properties": {
+              "adapter": { "const": "onebot-ws" }
+            }
+          },
+          "then": {
+            "properties": {
+              "endpoint": { "pattern": "^wss?://" }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["adapter"],
+            "properties": {
+              "adapter": { "const": "webhook" }
+            }
+          },
+          "then": {
+            "properties": {
+              "endpoint": { "pattern": "^https?://" }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["enabled", "adapter"],
+            "properties": {
+              "enabled": { "const": true },
+              "adapter": { "enum": ["onebot-ws", "webhook"] }
+            }
+          },
+          "then": { "required": ["endpoint"] }
+        },
+        {
+          "if": {
+            "required": ["adapter"],
+            "properties": {
+              "adapter": { "const": "command" }
+            }
+          },
+          "then": {
+            "properties": { "endpoint": false },
+            "if": {
+              "required": ["enabled"],
+              "properties": {
+                "enabled": { "const": true }
+              }
+            },
+            "then": { "required": ["command"] }
+          },
+          "else": {
+            "properties": { "command": false }
+          }
+        },
+        {
+          "if": {
+            "required": ["adapter"],
+            "properties": {
+              "adapter": { "const": "none" }
+            }
+          },
+          "then": {
+            "properties": { "endpoint": false }
+          }
+        }
+      ]
+    },
+    "BackupsConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "dir": { "$ref": "#/$defs/AbsolutePath" },
+        "createCommand": { "$ref": "#/$defs/NonEmptyString" }
+      },
+      "if": {
+        "required": ["enabled"],
+        "properties": {
+          "enabled": { "const": true }
+        }
+      },
+      "then": { "required": ["dir"] }
+    },
+    "LogSourceConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "provider", "target"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "label": { "$ref": "#/$defs/NonEmptyString" },
+        "provider": { "enum": ["systemd", "docker", "file"] },
+        "target": { "$ref": "#/$defs/NonEmptyString" }
+      },
+      "if": {
+        "required": ["provider"],
+        "properties": {
+          "provider": { "const": "file" }
+        }
+      },
+      "then": {
+        "properties": {
+          "target": { "$ref": "#/$defs/AbsolutePath" }
+        }
+      }
+    },
+    "ActionsConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allowHostShutdown"],
+      "properties": {
+        "allowHostShutdown": { "type": "boolean" },
+        "shutdownCommand": { "$ref": "#/$defs/NonEmptyString" }
+      }
+    }
+  }
+}

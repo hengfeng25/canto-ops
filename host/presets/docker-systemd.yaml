@@ -1,0 +1,46 @@
+# Replace example container and unit names with workload names on this host.
+preset: docker-systemd
+services:
+  - id: example-worker
+    name: Example Worker
+    provider: docker
+    container: example-worker
+    allowStart: false
+    allowStop: false
+    allowRestart: false
+    cooldownSeconds: 45
+  - id: example-gateway
+    name: Example Gateway
+    provider: systemd
+    unit: example-gateway.service
+    allowStart: false
+    allowStop: false
+    allowRestart: false
+    cooldownSeconds: 45
+
+# For rootful Docker use host-admin-managed wrappers with fixed targets.
+# Set provider to command to use trusted, literal argument-list commands.
+documents: []
+memory:
+  enabled: false
+model:
+  enabled: false
+media:
+  enabled: false
+messaging:
+  enabled: false
+  adapter: none
+backups:
+  enabled: true
+  dir: /var/lib/canto-ops/backups
+logs:
+  - id: example-worker
+    label: Example Worker container
+    provider: docker
+    target: example-worker
+  - id: example-gateway
+    label: Example Gateway journal
+    provider: systemd
+    target: example-gateway.service
+actions:
+  allowHostShutdown: false

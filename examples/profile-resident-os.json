@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "example-resident-os",
+  "name": "Example Agent Workspace",
+  "preset": "resident-os",
+  "accentColor": "#916BEB",
+  "avatarLabel": "RA",
+  "routes": [
+    {
+      "id": "tailscale",
+      "label": "Tailscale SSH",
+      "kind": "tailscale",
+      "mode": "explicit",
+      "host": "100.64.0.10",
+      "port": 22,
+      "username": "opsuser",
+      "auth": {
+        "kind": "agent"
+      },
+      "autoBindTailscale": true
+    }
+  ],
+  "ops": {
+    "enabled": true,
+    "tokenSource": "session-bootstrap",
+    "remoteHost": "127.0.0.1",
+    "remotePort": 18090
+  },
+  "modules": {
+    "services": true,
+    "documents": true,
+    "memory": true,
+    "model": true,
+    "media": true,
+    "messaging": false,
+    "logs": true,
+    "backups": true,
+    "panels": false
+  },
+  "panels": [],
+  "guardrails": [],
+  "reminders": []
+}

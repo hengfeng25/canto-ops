@@ -1,0 +1,39 @@
+# Explicit sections in config.yaml replace the matching preset section.
+preset: minimal-vps
+
+# Replace the example unit and log target with a unit installed on this host.
+# Grant lifecycle permissions individually after configuring host policy for the daemon account.
+services:
+  - id: example-worker
+    name: Example Worker
+    provider: systemd
+    unit: example-worker.service
+    allowStart: false
+    allowStop: false
+    allowRestart: false
+    cooldownSeconds: 30
+
+# Register only files the daemon account should be able to read or edit.
+documents: []
+memory:
+  enabled: false
+model:
+  enabled: false
+media:
+  enabled: false
+messaging:
+  enabled: false
+  adapter: none
+
+# By default Canto archives the registered documents and configured memory.
+# A custom createCommand may write its archive to the CANTO_BACKUP_OUTPUT environment path.
+backups:
+  enabled: true
+  dir: /var/lib/canto-ops/backups
+logs:
+  - id: example-worker
+    label: Example Worker journal
+    provider: systemd
+    target: example-worker.service
+actions:
+  allowHostShutdown: false

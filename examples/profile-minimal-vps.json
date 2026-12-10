@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "example-minimal-vps",
+  "name": "Example Linux VPS",
+  "preset": "minimal-vps",
+  "accentColor": "#4C9DFF",
+  "avatarLabel": "VPS",
+  "routes": [
+    {
+      "id": "direct",
+      "label": "Direct SSH",
+      "kind": "direct",
+      "mode": "explicit",
+      "host": "192.0.2.10",
+      "port": 22,
+      "username": "opsuser",
+      "auth": {
+        "kind": "agent"
+      }
+    }
+  ],
+  "ops": {
+    "enabled": true,
+    "tokenSource": "session-bootstrap",
+    "remoteHost": "127.0.0.1",
+    "remotePort": 18090
+  },
+  "modules": {
+    "services": true,
+    "documents": false,
+    "memory": false,
+    "model": false,
+    "media": false,
+    "messaging": false,
+    "logs": true,
+    "backups": true,
+    "panels": false
+  },
+  "panels": [],
+  "guardrails": [],
+  "reminders": []
+}

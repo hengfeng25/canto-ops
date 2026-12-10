@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""Emit one authenticated Canto session frame to the invoking SSH client."""
+import json
+import re
+from pathlib import Path
+import sys
+
+base = Path("/etc/canto-ops")
+try:
+    settings = dict(line.split("=", 1) for line in (base / "runtime.env").read_text(encoding="ascii").splitlines()
+                    if line and not line.lstrip().startswith("#"))
+    port = int(settings["CANTO_OPS_PORT"])
+    host_id = (base / "host-id").read_text(encoding="ascii").strip()
+    token = (base / "token").read_text(encoding="ascii").strip()
+    if not 1 <= port <= 65535 or not re.fullmatch(r"[\x21-\x7e]{32,4096}", token):
+        raise ValueError()
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", host_id) or len(host_id) > 128:
+        raise ValueError()
+except (OSError, KeyError, ValueError):
+    sys.exit("Canto session credentials are unavailable for this SSH account.")
+
+print(json.dumps({"token": token, "port": port, "hostId": host_id}, separators=(",", ":")))

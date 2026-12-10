@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "example-panel-only",
+  "name": "Example HTTPS Panel",
+  "preset": "panel-only",
+  "accentColor": "#3F9F82",
+  "avatarLabel": "UI",
+  "routes": [],
+  "ops": {
+    "enabled": false,
+    "tokenSource": "session-bootstrap"
+  },
+  "modules": {
+    "services": false,
+    "documents": false,
+    "memory": false,
+    "model": false,
+    "media": false,
+    "messaging": false,
+    "logs": false,
+    "backups": false,
+    "panels": true
+  },
+  "panels": [
+    {
+      "id": "example-console",
+      "name": "Example Console",
+      "kind": "https-direct",
+      "directUrl": "https://console.example.internal",
+      "approvedOrigin": "https://console.example.internal",
+      "path": "/overview",
+      "embeddable": true
+    }
+  ],
+  "guardrails": [],
+  "reminders": []
+}

@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HostProfile",
+  "description": "Desktop profile. IDs must be unique within each collection. Route order determines the connection fallback order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "name", "preset", "accentColor", "avatarLabel", "routes", "ops", "modules", "panels", "guardrails", "reminders"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "id": { "$ref": "#/$defs/Id" },
+    "name": { "$ref": "#/$defs/NonEmptyString" },
+    "description": { "type": "string" },
+    "preset": { "enum": ["resident-os", "docker-systemd", "minimal-vps", "panel-only", "custom"] },
+    "accentColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+    "avatarLabel": { "type": "string", "minLength": 1, "maxLength": 8 },
+    "isDemo": { "type": "boolean" },
+    "routes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/SshRoute" },
+      "description": "An empty list supports profiles with HTTPS-only panels."
+    },
+    "ops": { "$ref": "#/$defs/OpsConfig" },
+    "modules": { "$ref": "#/$defs/ProfileModules" },
+    "panels": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/RemotePanel" }
+    },
+    "guardrails": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/GuardrailRule" }
+    },
+    "reminders": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Reminder" }
+    }
+  },
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "pattern": "^(?:[a-z0-9]+(?:-[a-z0-9]+)*|[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})$",
+      "maxLength": 128
+    },
+    "NonEmptyString": { "type": "string", "minLength": 1 },
+    "Port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "SshAuth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["keyFile", "agent", "sshConfig"] },
+        "keyPath": { "$ref": "#/$defs/NonEmptyString" },
+        "passphraseNote": {
+          "type": "string",
+          "description": "A human-readable hint. Actual passphrases are kept outside the profile."
+        }
+      },
+      "if": {
+        "required": ["kind"],
+        "properties": {
+          "kind": { "const": "keyFile" }
+        }
+      },
+      "then": { "required": ["keyPath"] },
+      "else": {
+        "properties": { "keyPath": false, "passphraseNote": false }
+      }
+    },
+    "SshRoute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "kind", "mode", "auth"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "label": { "$ref": "#/$defs/NonEmptyString" },
+        "kind": { "enum": ["tailscale", "lan", "direct"] },
+        "mode": { "enum": ["explicit", "sshConfig"] },
+        "host": { "$ref": "#/$defs/NonEmptyString" },
+        "port": { "$ref": "#/$defs/Port", "default": 22 },
+        "username": { "$ref": "#/$defs/NonEmptyString" },
+        "sshConfigAlias": { "$ref": "#/$defs/NonEmptyString" },
+        "bindSourceIp": {
+          "anyOf": [
+            { "type": "string", "format": "ipv4" },
+            { "type": "string", "format": "ipv6" }
+          ]
+        },
+        "autoBindTailscale": { "type": "boolean", "description": "Select a Tailscale source address when bindSourceIp is absent." },
+        "auth": { "$ref": "#/$defs/SshAuth" },
+        "expectedHostKeyFingerprint": { "$ref": "#/$defs/NonEmptyString" }
+      },
+      "if": {
+        "required": ["mode"],
+        "properties": {
+          "mode": { "const": "explicit" }
+        }
+      },
+      "then": {
+        "required": ["host", "username"],
+        "properties": {
+          "sshConfigAlias": false,
+          "auth": {
+            "properties": {
+              "kind": { "enum": ["keyFile", "agent"] }
+            }
+          }
+        }
+      },
+      "else": {
+        "required": ["sshConfigAlias"],
+        "properties": {
+          "host": false,
+          "port": false,
+          "username": false,
+          "auth": {
+            "properties": {
+              "kind": { "const": "sshConfig" }
+            }
+          }
+        }
+      }
+    },
+    "OpsConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "tokenSource"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "remoteHost": { "$ref": "#/$defs/NonEmptyString", "default": "127.0.0.1" },
+        "remotePort": { "$ref": "#/$defs/Port", "default": 18090 },
+        "tokenSource": { "enum": ["session-bootstrap", "stored-token"] },
+        "bootstrapCommand": { "$ref": "#/$defs/NonEmptyString" },
+        "storedTokenRef": { "$ref": "#/$defs/NonEmptyString", "description": "Local credential-store reference." },
+        "expectedHostId": { "$ref": "#/$defs/Id" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["tokenSource"],
+            "properties": {
+              "tokenSource": { "const": "session-bootstrap" }
+            }
+          },
+          "then": {
+            "properties": { "storedTokenRef": false }
+          },
+          "else": {
+            "properties": { "bootstrapCommand": false }
+          }
+        },
+        {
+          "if": {
+            "required": ["enabled", "tokenSource"],
+            "properties": {
+              "enabled": { "const": true },
+              "tokenSource": { "const": "stored-token" }
+            }
+          },
+          "then": { "required": ["storedTokenRef"] }
+        }
+      ]
+    },
+    "ProfileModules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["services", "documents", "memory", "model", "media", "messaging", "logs", "backups", "panels"],
+      "properties": {
+        "services": { "type": "boolean" },
+        "documents": { "type": "boolean" },
+        "memory": { "type": "boolean" },
+        "model": { "type": "boolean" },
+        "media": { "type": "boolean" },
+        "messaging": { "type": "boolean" },
+        "logs": { "type": "boolean" },
+        "backups": { "type": "boolean" },
+        "panels": { "type": "boolean" }
+      }
+    },
+    "RemotePanel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "path", "embeddable"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "name": { "$ref": "#/$defs/NonEmptyString" },
+        "description": { "type": "string" },
+        "kind": { "enum": ["ssh-forward", "https-direct"] },
+        "remoteHost": { "$ref": "#/$defs/NonEmptyString" },
+        "remotePort": { "$ref": "#/$defs/Port" },
+        "path": {
+          "type": "string",
+          "pattern": "^/(?!/)[^\\\\\\s]*$",
+          "description": "Origin-relative path with an optional query and fragment."
+        },
+        "directUrl": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://[^/?#@\\\\\\s]+/?$",
+          "description": "HTTPS base URL. Resolve path against this origin."
+        },
+        "approvedOrigin": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https?://[^/?#@\\\\\\s]+$",
+          "description": "Approved serialized origin without a trailing slash. For a direct panel, it must match the URL origin."
+        },
+        "embeddable": { "type": "boolean" },
+        "authHint": { "type": "string" }
+      },
+      "if": {
+        "required": ["kind"],
+        "properties": {
+          "kind": { "const": "ssh-forward" }
+        }
+      },
+      "then": {
+        "required": ["remoteHost", "remotePort"],
+        "properties": { "directUrl": false }
+      },
+      "else": {
+        "required": ["directUrl"],
+        "properties": { "remoteHost": false, "remotePort": false }
+      }
+    },
+    "GuardrailRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "enabled", "scope", "kind", "message"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "name": { "$ref": "#/$defs/NonEmptyString" },
+        "enabled": { "type": "boolean" },
+        "scope": { "enum": ["documents", "messaging", "actions", "all"] },
+        "kind": {
+          "enum": ["forbidden-substring", "regex-block", "max-length", "require-approval"],
+          "description": "A regex-block rule uses ECMAScript Unicode syntax. An invalid expression blocks the target scope."
+        },
+        "pattern": { "$ref": "#/$defs/NonEmptyString" },
+        "maxLength": { "type": "integer", "minimum": 0, "description": "Maximum number of Unicode code points." },
+        "message": { "$ref": "#/$defs/NonEmptyString" },
+        "caseSensitive": { "type": "boolean", "default": false }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["kind"],
+            "properties": {
+              "kind": { "enum": ["forbidden-substring", "regex-block"] }
+            }
+          },
+          "then": { "required": ["pattern"] }
+        },
+        {
+          "if": {
+            "required": ["kind"],
+            "properties": {
+              "kind": { "const": "max-length" }
+            }
+          },
+          "then": {
+            "required": ["maxLength"],
+            "properties": { "pattern": false, "caseSensitive": false }
+          },
+          "else": {
+            "properties": { "maxLength": false }
+          }
+        },
+        {
+          "if": {
+            "required": ["kind"],
+            "properties": {
+              "kind": { "const": "require-approval" }
+            }
+          },
+          "then": {
+            "description": "An omitted pattern requires approval for every matching scope. A pattern uses literal substring matching.",
+            "dependentRequired": { "caseSensitive": ["pattern"] }
+          }
+        }
+      ]
+    },
+    "Reminder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "enabled", "timeHHMM", "timezone", "daysOfWeek", "message"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "label": { "$ref": "#/$defs/NonEmptyString" },
+        "enabled": { "type": "boolean" },
+        "timeHHMM": { "type": "string", "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" },
+        "timezone": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_+.-]*(?:/[A-Za-z0-9_+.-]+)*$",
+          "description": "IANA time zone identifier. Validate against the platform time zone database.",
+          "examples": ["UTC", "Asia/Shanghai"]
+        },
+        "daysOfWeek": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 6 },
+          "uniqueItems": true,
+          "maxItems": 7,
+          "description": "Sunday (0) through Saturday (6), evaluated in the reminder's time zone."
+        },
+        "message": { "$ref": "#/$defs/NonEmptyString" }
+      }
+    }
+  }
+}

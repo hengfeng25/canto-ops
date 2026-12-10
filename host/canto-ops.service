@@ -1,0 +1,31 @@
+[Unit]
+Description=Canto Host Ops daemon
+After=network.target
+
+[Service]
+Type=simple
+User=canto-ops
+Group=canto-ops
+EnvironmentFile=-/etc/canto-ops/runtime.env
+ExecStart=/usr/bin/python3 /usr/local/libexec/canto-ops/ops-daemon.py
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+StateDirectory=canto-ops
+StateDirectoryMode=0750
+ReadWritePaths=/var/lib/canto-ops
+
+[Install]
+WantedBy=multi-user.target

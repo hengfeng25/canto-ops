@@ -1,0 +1,54 @@
+# Workload state stays under the daemon's writable systemd state directory.
+preset: resident-os
+services:
+  - id: example-worker
+    name: Example Worker
+    provider: systemd
+    unit: example-worker.service
+    allowStart: false
+    allowStop: false
+    allowRestart: false
+    cooldownSeconds: 60
+documents:
+  - id: guidelines
+    title: Example guidelines
+    path: /var/lib/canto-ops/documents/guidelines.md
+    format: markdown
+    writable: true
+memory:
+  enabled: true
+  rootDir: /var/lib/canto-ops/memory
+  # Set gitRepoDir if this directory belongs to a parent Git checkout.
+model:
+  enabled: true
+  # Stores activePresetId and agent settings as JSON. agent.editableKeys can
+  # list host-approved settings. Keep credentials in a separate host store.
+  configPath: /var/lib/canto-ops/model.json
+  providerPresets:
+    - id: example-local
+      name: Example Local Model
+      provider: ollama
+      model: example-chat
+      baseUrl: http://models.example.internal:11434
+media:
+  enabled: true
+  dir: /var/lib/canto-ops/media
+  indexFile: /var/lib/canto-ops/media/index.json
+
+# Set an endpoint for onebot-ws or webhook, or a command for the command adapter.
+# A webhook serves GET (conversation array) and POST (outgoing Message) at one URL.
+# A command receives conversations or send as its final argument; send receives JSON on stdin.
+messaging:
+  enabled: false
+  adapter: none
+backups:
+  enabled: true
+  dir: /var/lib/canto-ops/backups
+logs:
+  - id: example-worker
+    label: Example Worker journal
+    provider: systemd
+    target: example-worker.service
+actions:
+  # An administrator can install a fixed shutdown command and enable it explicitly.
+  allowHostShutdown: false

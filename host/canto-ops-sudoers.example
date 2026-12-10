@@ -1,0 +1,7 @@
+# Optional manual maintenance grant for an SSH account on this host.
+# Replace the example account and unit, then verify them against local policy.
+# Validate with: visudo -cf /path/to/canto-ops-sudoers.example
+# Install with root ownership and mode 0440 in /etc/sudoers.d after validation.
+# The systemd daemon uses NoNewPrivileges and does not use this grant.
+opsuser ALL=(root) /usr/bin/systemctl status --no-pager example-worker.service
+opsuser ALL=(root) /usr/bin/systemctl restart -- example-worker.service
