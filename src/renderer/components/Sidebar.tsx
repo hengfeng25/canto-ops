@@ -90,9 +90,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside className="glass-rail flex w-[238px] shrink-0 flex-col justify-between p-3.5 select-none">
       <div className="flex min-h-0 flex-1 flex-col gap-3.5">
-        {/* Active Host Identity Card */}
+        {/* Active Host Identity Card with Breathing Halo */}
         <motion.div
-          whileHover={{ y: -1 }}
+          whileHover={{ y: -1, scale: 1.01 }}
+          transition={{ type: 'spring', stiffness: 420, damping: 28 }}
           onClick={() => onSelect('overview')}
           className="flex cursor-pointer items-center gap-3 rounded-2xl border p-2.5 transition-colors"
           style={{
@@ -103,7 +104,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div
             className={clsx(
               'relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white',
-              connPhase === 'connected' && 'status-halo-online',
+              connPhase === 'connected'
+                ? 'status-halo-online'
+                : connPhase === 'degraded'
+                ? 'status-halo-degraded'
+                : '',
             )}
             style={{ background: profile.accentColor }}
           >
@@ -169,30 +174,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <motion.div
                     layoutId="canto-nav-active"
                     transition={{ type: 'spring', stiffness: 420, damping: 30, mass: 0.78 }}
-                    className="pointer-events-none absolute inset-0 rounded-xl border"
+                    className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl border"
                     style={{
                       background:
-                        'linear-gradient(105deg, rgba(133, 160, 204, 0.16) 0%, rgba(226, 164, 88, 0.14) 100%)',
+                        'linear-gradient(105deg, rgba(127, 162, 219, 0.22) 0%, rgba(86, 204, 242, 0.11) 48%, rgba(232, 179, 102, 0.2) 100%)',
                       borderColor: 'var(--border-accent)',
                       boxShadow: 'var(--shadow-pill)',
                     }}
-                  />
+                  >
+                    <span
+                      key={`sheen-${item.id}`}
+                      className="nav-pill-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/25 to-transparent"
+                    />
+                  </motion.div>
                 )}
 
                 {isActive && (
                   <motion.span
                     layoutId="canto-nav-bar"
                     transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-                    className="pointer-events-none absolute left-1 top-2 bottom-2 w-[3px] rounded-full bg-gradient-to-b from-[#85a0cc] to-[#e2a458]"
+                    className="pointer-events-none absolute left-1 top-2 bottom-2 w-[3px] rounded-full bg-gradient-to-b from-sky-400 via-[#85a0cc] to-[#e8b366] shadow-[0_0_12px_rgba(232,179,102,0.85)]"
                   />
                 )}
 
                 <motion.span
                   animate={{
-                    scale: isActive ? 1.1 : isHovered ? 1.05 : 1,
-                    rotate: isActive ? [0, -6, 2, 0] : 0,
+                    scale: isActive ? 1.14 : isHovered ? 1.07 : 1,
+                    rotate: isActive ? [0, -8, 4, 0] : 0,
                   }}
-                  transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                  transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
                   className="relative z-10 flex h-5 w-5 items-center justify-center"
                   style={{ color: isActive ? 'var(--accent-gold)' : undefined }}
                 >
@@ -204,7 +214,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {degradedCap && (
                   <span
                     title={capabilities?.modules[item.capKey!]?.message || 'Temporarily unavailable'}
-                    className="relative z-10 h-2 w-2 rounded-full bg-amber-400"
+                    className="relative z-10 h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]"
                   />
                 )}
 
@@ -212,7 +222,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <motion.span
                     layoutId="canto-nav-dot"
                     transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-                    className="relative z-10 h-1.5 w-1.5 rounded-full"
+                    className="relative z-10 h-1.5 w-1.5 rounded-full shadow-[0_0_10px_#e8b366]"
                     style={{ background: 'var(--accent-gold)' }}
                   />
                 )}

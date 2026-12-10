@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import type {
   Capabilities,
   ConnectionState,
@@ -52,6 +52,51 @@ const NAV_ORDER: NavId[] = [
   'settings',
   'wizard',
 ];
+
+const NAV_HEADER_META: Record<NavId, { zh: [string, string]; en: [string, string] }> = {
+  overview: { zh: ['总览仪表盘', '资源遥测 · 隧道状态 · 能力矩阵'], en: ['Overview', 'Telemetry · SSH Tunnel · Capability Matrix'] },
+  services: { zh: ['服务与进程', '受控生命周期审批 · 全链路诊断'], en: ['Services', 'Policy-Gated Lifecycle · Diagnostics'] },
+  documents: { zh: ['文档与护栏', '工作区受控编辑 · 自定义实时校验'], en: ['Documents & Guardrails', 'Workspace Files · Custom Live Rules'] },
+  memory: { zh: ['记忆与 Git', '目录浏览器 · 提交历史与补丁 Diff'], en: ['Memory & Git', 'Tree Explorer · Commit History & Diffs'] },
+  model: { zh: ['模型与参数', '提供商预设切换 · 结构化配置调优'], en: ['Models & Config', 'Provider Presets · Structured Tuning'] },
+  media: { zh: ['媒体资源库', '弱网限流缩略图 · 素材上传管理'], en: ['Media Library', 'DERP-Friendly Gallery · Asset Manager'] },
+  messaging: { zh: ['消息桥接', '可选 IM 适配器 · 护栏预检发送'], en: ['Messaging Bridge', 'Pluggable Adapter · Guardrail Preflight'] },
+  logs: { zh: ['实时日志', '多源 SSE 实时流 · 关键词检索'], en: ['Live Logs', 'Multi-Source SSE Stream · Filtering'] },
+  backups: { zh: ['备份与恢复', '快照归档 · 流式 SHA-256 校验下载'], en: ['Backups', 'Snapshots · Streaming SHA-256 Verify'] },
+  panels: { zh: ['自定义面板', '沙盒隔离内嵌视图 · 动态 SSH 转发'], en: ['Web Panels', 'Sandboxed Embedded Views · Dynamic Forwarding'] },
+  settings: { zh: ['配置与设置', '路线 · 模块开关 · 面板 · 时区提醒'], en: ['Profile & Settings', 'Routes · Modules · Panels · Reminders'] },
+  wizard: { zh: ['新增远端主机', '5 步引导配置 · 实时连通性探测'], en: ['Add Remote Host', '5-Step Guided Setup · Live Probes'] },
+};
+
+/* Bilibili Vibecoding directional spring + soft blur page transition */
+const pageTransitionVariants = {
+  initial: (dir: number) => ({
+    opacity: 0,
+    y: dir >= 0 ? 20 : -20,
+    scale: 0.986,
+    filter: 'blur(6px)',
+  }),
+  animate: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    filter: 'blur(0px)',
+    transition: {
+      duration: 0.3,
+      ease: [0.22, 1, 0.36, 1] as const,
+    },
+  },
+  exit: (dir: number) => ({
+    opacity: 0,
+    y: dir >= 0 ? -14 : 14,
+    scale: 0.99,
+    filter: 'blur(4px)',
+    transition: {
+      duration: 0.17,
+      ease: [0.4, 0, 1, 1] as const,
+    },
+  }),
+};
 
 export const App: React.FC = () => {
   const [settings, setSettings] = useState<GlobalSettings>(DEFAULT_SETTINGS);
@@ -212,62 +257,105 @@ export const App: React.FC = () => {
     }
   };
 
+  const headerPair = NAV_HEADER_META[activeNav][settings.language === 'zh-CN' ? 'zh' : 'en'];
+
   return (
-    <div className="canto-shell flex h-screen w-screen flex-col overflow-hidden">
-      <TitleBar
-        theme={settings.theme}
-        lang={settings.language}
-        onToggleTheme={() =>
-          void handleUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
-        }
-        onToggleLang={() =>
-          void handleUpdateSettings({ language: settings.language === 'zh-CN' ? 'en' : 'zh-CN' })
-        }
-        profiles={profiles}
-        activeProfile={activeProfile}
-        connection={connection}
-        onSwitchProfile={(id) => void handleSwitchProfile(id)}
-        onOpenWizard={() => {
-          if (activeProfile) navigate('wizard');
-        }}
-        onClickConnection={() => activeProfile && navigate('services')}
-      />
+    <MotionConfig reducedMotion="user">
+      <div className="canto-shell flex h-screen w-screen flex-col overflow-hidden">
+        {/* Drifting Ambient Light Orbs */}
+        <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
+          <div className="ambient-orb-periwinkle absolute -top-24 left-56 h-80 w-80 rounded-full bg-[#7fa2db]/12 blur-3xl" />
+          <div className="ambient-orb-gold absolute -bottom-28 right-24 h-80 w-80 rounded-full bg-[#e8b366]/11 blur-3xl" />
+          <div className="ambient-orb-cyan absolute top-1/2 left-1/3 h-64 w-64 rounded-full bg-sky-400/7 blur-3xl" />
+        </div>
 
-      <div className="relative z-10 flex min-h-0 flex-1 overflow-hidden">
-        {!activeProfile ? (
-          <main className="flex-1 overflow-y-auto p-6">
-            <SetupWizardPage
-              lang={settings.language}
-              onImportJson={handleImportProfile}
-              onComplete={async (id) => {
-                await reloadProfiles();
-                setActiveId(id);
-                navigate('overview');
-              }}
-              onToast={pushToast}
-            />
-          </main>
-        ) : (
-          <>
-            <Sidebar
-              lang={settings.language}
-              activeNav={activeNav}
-              onSelect={navigate}
-              profile={activeProfile}
-              capabilities={capabilities}
-              connection={connection}
-            />
+        <TitleBar
+          theme={settings.theme}
+          lang={settings.language}
+          onToggleTheme={() =>
+            void handleUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
+          }
+          onToggleLang={() =>
+            void handleUpdateSettings({ language: settings.language === 'zh-CN' ? 'en' : 'zh-CN' })
+          }
+          profiles={profiles}
+          activeProfile={activeProfile}
+          connection={connection}
+          onSwitchProfile={(id) => void handleSwitchProfile(id)}
+          onOpenWizard={() => {
+            if (activeProfile) navigate('wizard');
+          }}
+          onClickConnection={() => activeProfile && navigate('services')}
+        />
 
-            <main className="relative min-w-0 flex-1 overflow-y-auto p-5">
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={`${activeProfile.id}:${activeNav}`}
-                  initial={{ opacity: 0, y: navDir * 14, scale: 0.992, filter: 'blur(4px)' }}
-                  animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-                  exit={{ opacity: 0, y: -navDir * 10, scale: 0.994, filter: 'blur(3px)' }}
-                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                  className="h-full"
-                >
+        <div className="relative z-10 flex min-h-0 flex-1 overflow-hidden">
+          {!activeProfile ? (
+            <main className="flex-1 overflow-y-auto p-6">
+              <SetupWizardPage
+                lang={settings.language}
+                onImportJson={handleImportProfile}
+                onComplete={async (id) => {
+                  await reloadProfiles();
+                  setActiveId(id);
+                  navigate('overview');
+                }}
+                onToast={pushToast}
+              />
+            </main>
+          ) : (
+            <>
+              <Sidebar
+                lang={settings.language}
+                activeNav={activeNav}
+                onSelect={navigate}
+                profile={activeProfile}
+                capabilities={capabilities}
+                connection={connection}
+              />
+
+              <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+                {/* Animated Header Strip + Sweeping Starlight Beam on Sidebar Switch */}
+                <div className="relative flex shrink-0 items-center justify-between px-6 pt-4 pb-2.5">
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={`${activeProfile.id}:${activeNav}:hdr`}
+                      initial={{ opacity: 0, x: -12, filter: 'blur(4px)' }}
+                      animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
+                      exit={{ opacity: 0, x: 12, filter: 'blur(4px)' }}
+                      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                      className="flex items-baseline gap-2.5"
+                    >
+                      <h1 className="text-lg font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+                        {headerPair[0]}
+                      </h1>
+                      <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                        {headerPair[1]}
+                      </span>
+                    </motion.div>
+                  </AnimatePresence>
+
+                  {/* Signature Starlight Sweep Beam */}
+                  <motion.div
+                    key={`beam-${activeProfile.id}-${activeNav}`}
+                    initial={{ scaleX: 0, opacity: 0.95 }}
+                    animate={{ scaleX: 1, opacity: 0.42 }}
+                    transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
+                    className="pointer-events-none absolute right-6 bottom-0 left-6 h-px origin-left bg-gradient-to-r from-sky-400/75 via-[#e8b366]/70 to-transparent"
+                  />
+                </div>
+
+                {/* Animated Page Viewport */}
+                <div className="relative min-h-0 flex-1 overflow-y-auto px-6 pt-3">
+                  <AnimatePresence mode="wait" custom={navDir} initial={false}>
+                    <motion.div
+                      key={`${activeProfile.id}:${activeNav}`}
+                      custom={navDir}
+                      variants={pageTransitionVariants}
+                      initial="initial"
+                      animate="animate"
+                      exit="exit"
+                      className="h-full"
+                    >
                   {activeNav === 'overview' && (
                     <OverviewPage
                       lang={settings.language}
@@ -361,25 +449,27 @@ export const App: React.FC = () => {
                       onToast={pushToast}
                     />
                   )}
-                </motion.div>
-              </AnimatePresence>
-            </main>
-          </>
-        )}
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+              </main>
+            </>
+          )}
+        </div>
+
+        <ActionApprovalModal
+          lang={settings.language}
+          prepared={pendingAction}
+          busy={committing}
+          onCancel={() => setPendingAction(null)}
+          onConfirm={(p) => void handleCommitAction(p)}
+        />
+
+        <ToastHost
+          items={toasts}
+          onDismiss={(id) => setToasts((prev) => prev.filter((x) => x.id !== id))}
+        />
       </div>
-
-      <ActionApprovalModal
-        lang={settings.language}
-        prepared={pendingAction}
-        busy={committing}
-        onCancel={() => setPendingAction(null)}
-        onConfirm={(p) => void handleCommitAction(p)}
-      />
-
-      <ToastHost
-        items={toasts}
-        onDismiss={(id) => setToasts((prev) => prev.filter((x) => x.id !== id))}
-      />
-    </div>
+    </MotionConfig>
   );
 };

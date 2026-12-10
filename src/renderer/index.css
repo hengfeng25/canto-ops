@@ -2,47 +2,55 @@
 
 :root,
 [data-theme="dark"] {
-  --bg-deep: #080b14;
-  --bg-surface: #0e1320;
-  --bg-rail: rgba(13, 18, 31, 0.86);
-  --bg-card: rgba(18, 25, 42, 0.68);
-  --bg-card-hover: rgba(24, 34, 56, 0.84);
-  --bg-input: rgba(10, 14, 24, 0.78);
-  --border-subtle: rgba(148, 169, 204, 0.14);
+  color-scheme: dark;
+  --bg-deep: #070a14;
+  --bg-surface: #0d1323;
+  --bg-rail: rgba(11, 16, 30, 0.8);
+  --bg-card: rgba(17, 24, 43, 0.66);
+  --bg-card-hover: rgba(23, 33, 58, 0.8);
+  --bg-input: rgba(9, 13, 24, 0.76);
+  --border-subtle: rgba(148, 169, 204, 0.15);
   --border-strong: rgba(148, 169, 204, 0.28);
-  --border-accent: rgba(226, 164, 88, 0.42);
-  --text-primary: #f5f1e8;
-  --text-secondary: #a9b5cc;
+  --border-accent: rgba(226, 164, 88, 0.48);
+  --text-primary: #f6f2e9;
+  --text-secondary: #a8b5ce;
   --text-muted: #6c7a96;
-  --accent-gold: #e2a458;
-  --accent-periwinkle: #85a0cc;
+  --accent-gold: #e8b366;
+  --accent-periwinkle: #7fa2db;
+  --accent-cyan: #56ccf2;
   --accent-emerald: #34d399;
   --accent-amber: #f59e0b;
   --accent-coral: #fb7185;
-  --shadow-card: 0 14px 36px rgba(3, 6, 14, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --shadow-pill: 0 8px 22px rgba(226, 164, 88, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --shadow-card: 0 14px 36px -10px rgba(2, 5, 16, 0.74), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-pill: 0 0 26px -4px rgba(127, 162, 219, 0.28), 0 0 16px -4px rgba(232, 179, 102, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --spotlight-color: rgba(232, 179, 102, 0.12);
+  --spotlight-secondary: rgba(127, 162, 219, 0.1);
 }
 
 [data-theme="light"] {
-  --bg-deep: #f4f0e8;
-  --bg-surface: #faf7f2;
-  --bg-rail: rgba(247, 243, 235, 0.88);
-  --bg-card: rgba(255, 253, 249, 0.82);
-  --bg-card-hover: rgba(255, 255, 255, 0.96);
-  --bg-input: rgba(241, 236, 227, 0.9);
-  --border-subtle: rgba(34, 42, 60, 0.1);
-  --border-strong: rgba(34, 42, 60, 0.22);
-  --border-accent: rgba(197, 125, 53, 0.44);
-  --text-primary: #171b24;
-  --text-secondary: #4e596e;
+  color-scheme: light;
+  --bg-deep: #f3efe7;
+  --bg-surface: #faf7f1;
+  --bg-rail: rgba(248, 244, 236, 0.86);
+  --bg-card: rgba(255, 253, 249, 0.84);
+  --bg-card-hover: rgba(255, 255, 255, 0.97);
+  --bg-input: rgba(242, 237, 228, 0.92);
+  --border-subtle: rgba(28, 36, 54, 0.1);
+  --border-strong: rgba(28, 36, 54, 0.2);
+  --border-accent: rgba(197, 125, 53, 0.45);
+  --text-primary: #151923;
+  --text-secondary: #4c576c;
   --text-muted: #7c8699;
   --accent-gold: #c27c32;
-  --accent-periwinkle: #4b6590;
+  --accent-periwinkle: #4b6796;
+  --accent-cyan: #0ea5e9;
   --accent-emerald: #059669;
   --accent-amber: #d97706;
   --accent-coral: #e11d48;
-  --shadow-card: 0 10px 28px rgba(30, 38, 56, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --shadow-pill: 0 6px 18px rgba(194, 124, 50, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-card: 0 12px 30px -10px rgba(24, 34, 56, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-pill: 0 8px 22px -6px rgba(194, 124, 50, 0.24), 0 2px 12px -4px rgba(75, 103, 150, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --spotlight-color: rgba(194, 124, 50, 0.11);
+  --spotlight-secondary: rgba(75, 103, 150, 0.08);
 }
 
 * {
@@ -59,7 +67,7 @@ body,
   overflow: hidden;
   background: var(--bg-deep);
   color: var(--text-primary);
-  font-family: "Inter", "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+  font-family: "Segoe UI Variable Text", "Inter", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -68,7 +76,7 @@ body,
 }
 
 .font-mono-ui {
-  font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  font-family: "JetBrains Mono", "Cascadia Code", "Consolas", ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
 }
 
@@ -80,61 +88,159 @@ body,
   -webkit-app-region: no-drag;
 }
 
+/* Layered Ambient Canvas */
 .canto-shell {
   position: relative;
-  background: var(--bg-deep);
+  background-color: var(--bg-deep);
 }
 
-[data-theme="dark"] .canto-shell::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  background:
-    radial-gradient(circle at 12% 14%, rgba(133, 160, 204, 0.14), transparent 36%),
-    radial-gradient(circle at 86% 18%, rgba(226, 164, 88, 0.1), transparent 34%),
-    radial-gradient(circle at 54% 92%, rgba(75, 96, 133, 0.12), transparent 42%);
+[data-theme="dark"] .canto-shell {
+  background-image:
+    radial-gradient(660px circle at 12% 10%, rgba(127, 162, 219, 0.16), transparent 62%),
+    radial-gradient(560px circle at 88% 16%, rgba(232, 179, 102, 0.12), transparent 60%),
+    radial-gradient(620px circle at 52% 96%, rgba(86, 204, 242, 0.08), transparent 62%);
 }
 
-[data-theme="light"] .canto-shell::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  background:
-    radial-gradient(circle at 14% 12%, rgba(194, 124, 50, 0.09), transparent 38%),
-    radial-gradient(circle at 86% 20%, rgba(75, 101, 144, 0.08), transparent 36%);
+[data-theme="light"] .canto-shell {
+  background-image:
+    radial-gradient(680px circle at 10% 8%, rgba(194, 124, 50, 0.13), transparent 62%),
+    radial-gradient(560px circle at 92% 18%, rgba(75, 103, 150, 0.12), transparent 60%);
 }
 
+/* Bilibili Vibecoding Drifting Ambient Orbs */
+@keyframes cantoOrbDriftA {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(38px, 22px, 0) scale(1.1);
+  }
+}
+
+@keyframes cantoOrbDriftB {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-34px, -24px, 0) scale(1.08);
+  }
+}
+
+@keyframes cantoOrbDriftC {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(24px, -28px, 0) scale(1.06);
+  }
+}
+
+.ambient-orb-periwinkle {
+  animation: cantoOrbDriftA 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.ambient-orb-gold {
+  animation: cantoOrbDriftB 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+.ambient-orb-cyan {
+  animation: cantoOrbDriftC 26s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Interactive Spotlight Glass Card */
 .glass-card {
+  position: relative;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  transition: border-color 220ms ease, background-color 220ms ease, box-shadow 220ms ease;
+}
+
+.glass-card:hover {
+  border-color: var(--border-strong);
+}
+
+.glass-spotlight {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 280ms ease;
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 50%),
+    var(--spotlight-color),
+    var(--spotlight-secondary) 42%,
+    transparent 74%
+  );
+}
+
+.glass-card:hover .glass-spotlight {
+  opacity: 1;
+}
+
+/* Active Sidebar Pill Shimmer Sweep */
+@keyframes pillSheen {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.nav-pill-sheen {
+  animation: pillSheen 0.78s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .glass-rail {
   background: var(--bg-rail);
   border-right: 1px solid var(--border-subtle);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
 }
 
-@keyframes pulse-halo {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.38); }
-  50% { box-shadow: 0 0 0 6px rgba(52, 211, 153, 0); }
+/* Multi-ring Breathing Status Halo */
+@keyframes haloPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(127, 162, 219, 0.48), 0 0 18px rgba(86, 204, 242, 0.32), 0 0 8px rgba(232, 179, 102, 0.38);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(232, 179, 102, 0.72), 0 0 26px rgba(127, 162, 219, 0.5), 0 0 14px rgba(232, 179, 102, 0.55);
+  }
 }
 
 .status-halo-online {
-  animation: pulse-halo 2.6s ease-in-out infinite;
+  animation: haloPulse 3.2s ease-in-out infinite;
+}
+
+.status-halo-degraded {
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.65), 0 0 18px rgba(245, 158, 11, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-orb-periwinkle,
+  .ambient-orb-gold,
+  .ambient-orb-cyan,
+  .status-halo-online,
+  .nav-pill-sheen {
+    animation: none;
+  }
 }
 
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -147,5 +253,5 @@ body,
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(226, 164, 88, 0.42);
+  background: rgba(232, 179, 102, 0.48);
 }

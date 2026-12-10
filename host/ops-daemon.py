@@ -760,11 +760,11 @@ class Daemon:
         root = self.memory_root()
         configured = Path(self.config["memory"].get("gitRepoDir", root)).resolve()
         try:
-            result = run(["git", "-C", str(configured), "rev-parse", "--show-toplevel"])
+            result = run(["git", "-c", f"safe.directory={configured}", "-C", str(configured), "rev-parse", "--show-toplevel"])
             if not result.returncode:
                 repo = Path(os.fsdecode(result.stdout.strip())).resolve()
                 if root.is_relative_to(repo):
-                    return ["git", "-C", str(repo), "--literal-pathspecs"], root.relative_to(repo).as_posix()
+                    return ["git", "-c", f"safe.directory={repo}", "-C", str(repo), "--literal-pathspecs"], root.relative_to(repo).as_posix()
         except (OSError, subprocess.SubprocessError):
             pass
         unavailable("No Git repository contains the configured memory root.")
