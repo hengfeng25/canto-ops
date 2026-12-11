@@ -117,10 +117,33 @@ model:
 media:
   enabled: false                           # 不需要图片/素材管理直接设 false，客户端自动隐藏
   dir: "/srv/agent/workspace/media"
+  # manifestFormat: list                   # 可选：canto（默认可读写）或 list（只读数组清单，如表情包库）
+  # mountPrefix: "/app/media"              # 可选：若清单内路径为容器挂载前缀，指定前缀以便宿主机安全映射
 
 messaging:
   enabled: false                           # 默认关闭；支持 none | onebot-ws | webhook | command
   adapter: none
+  # tokenFile: "/etc/canto-ops/onebot.tok" # onebot-ws 可选 Bearer 令牌文件
+  # allowCustomTarget: true                # 允许输入任意目标 ID 直达发送
+  # supportsMedia: true                    # 启用表情包/图片素材发送
+  # supportsReply: true                    # 启用引用消息 ID
+  # supportsMention: true                  # 启用 @ 提及
+  # supportsProactive: true                # 启用群聊主动发言开关
+
+shortcuts:                                 # 可选：宿主机趣味指令台 / 参数化快捷指令白名单
+  - id: host-check
+    name: "Host Quick Check"
+    description: "Run an allowlisted read-only status script"
+    category: "Diagnostics"
+    icon: "heart"
+    command: ["/usr/bin/python3", "/usr/local/libexec/example-check.py"]
+    requiresApproval: false
+    cooldownSeconds: 5
+    params:
+      - id: target
+        label: "Target label"
+        type: string
+        required: false
 
 backups:
   enabled: true

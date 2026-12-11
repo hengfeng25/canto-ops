@@ -24,7 +24,8 @@
       "type": "array",
       "items": { "$ref": "#/$defs/LogSourceConfig" }
     },
-    "actions": { "$ref": "#/$defs/ActionsConfig" }
+    "actions": { "$ref": "#/$defs/ActionsConfig" },
+    "shortcuts": { "type": "array", "items": { "$ref": "#/$defs/ShortcutConfig" }, "default": [] }
   },
   "$defs": {
     "Id": {
@@ -194,7 +195,9 @@
       "properties": {
         "enabled": { "type": "boolean" },
         "dir": { "$ref": "#/$defs/AbsolutePath" },
-        "indexFile": { "$ref": "#/$defs/AbsolutePath" }
+        "indexFile": { "$ref": "#/$defs/AbsolutePath" },
+        "manifestFormat": { "enum": ["canto", "list"], "default": "canto" },
+        "mountPrefix": { "$ref": "#/$defs/AbsolutePath" }
       },
       "if": {
         "required": ["enabled"],
@@ -212,7 +215,13 @@
         "enabled": { "type": "boolean" },
         "adapter": { "enum": ["none", "onebot-ws", "webhook", "command"] },
         "endpoint": { "type": "string", "format": "uri" },
-        "command": { "$ref": "#/$defs/NonEmptyString" }
+        "command": { "$ref": "#/$defs/NonEmptyString" },
+        "tokenFile": { "$ref": "#/$defs/AbsolutePath", "description": "Host-local OneBot WebSocket bearer token file." },
+        "allowCustomTarget": { "type": "boolean", "default": false },
+        "supportsMedia": { "type": "boolean", "default": false },
+        "supportsReply": { "type": "boolean", "default": false },
+        "supportsMention": { "type": "boolean", "default": false },
+        "supportsProactive": { "type": "boolean", "default": false }
       },
       "allOf": [
         {
@@ -239,7 +248,8 @@
             "properties": {
               "endpoint": { "pattern": "^wss?://" }
             }
-          }
+          },
+          "else": { "properties": { "tokenFile": false } }
         },
         {
           "if": {
@@ -335,6 +345,44 @@
         "properties": {
           "target": { "$ref": "#/$defs/AbsolutePath" }
         }
+      }
+    },
+    "ShortcutParamDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "type"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "label": { "$ref": "#/$defs/NonEmptyString" },
+        "type": { "enum": ["string", "boolean"] },
+        "required": { "type": "boolean", "default": false }
+      }
+    },
+    "ShortcutConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "command", "requiresApproval"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "name": { "$ref": "#/$defs/NonEmptyString" },
+        "description": { "$ref": "#/$defs/NonEmptyString" },
+        "category": { "$ref": "#/$defs/NonEmptyString" },
+        "icon": { "$ref": "#/$defs/NonEmptyString" },
+        "command": {
+          "oneOf": [
+            { "$ref": "#/$defs/NonEmptyString" },
+            {
+              "type": "array",
+              "minItems": 1,
+              "prefixItems": [{ "$ref": "#/$defs/NonEmptyString" }],
+              "items": { "type": "string" }
+            }
+          ]
+        },
+        "timeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 90, "default": 25 },
+        "requiresApproval": { "type": "boolean" },
+        "cooldownSeconds": { "type": "integer", "minimum": 0, "default": 0 },
+        "params": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/ShortcutParamDef" } }
       }
     },
     "ActionsConfig": {

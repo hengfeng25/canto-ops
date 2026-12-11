@@ -52,3 +52,6 @@ logs:
 actions:
   # An administrator can install a fixed shutdown command and enable it explicitly.
   allowHostShutdown: false
+
+# Add host-local shortcuts by supplying an explicit list in config.yaml.
+shortcuts: []

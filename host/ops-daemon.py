@@ -17,6 +17,7 @@ import re
 import secrets
 import shlex
 import shutil
+import signal
 import socket
 import struct
 import stat
@@ -44,16 +45,25 @@ MAX_REQUEST = 34 * 1024 * 1024
 ID = re.compile(r"(?:[a-z0-9]+(?:-[a-z0-9]+)*|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})")
 COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 SECRET_KEY = re.compile(r"token(?:ref|value)?$|password|passphrase|secret|credential|private.?key|api.?key|authorization|cookie", re.I)
-SECRET_TEXT = re.compile(r"(?i)(\bBearer[ \t]+)[^\s\"',;]+|((?:[\w.-]*(?:token|password|passphrase|secret|credential|api[_-]?key|authorization|cookie)[\w.-]*)\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s&,;#]+)")
+SECRET_TEXT = re.compile(
+    r"""(\bBearer[ \t]+)[^\s"',;]+|((?<![\w.-])["']?[\w.-]*"""
+    r"""(?:token|password|passphrase|secret|credential|api[_-]?key|authorization|cookie)[\w.-]*["']?\s*[:=]\s*)"""
+    r"""("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s&,;#]+)""",
+    re.I,
+)
 PRESETS = {"minimal-vps", "docker-systemd", "resident-os"}
 PERMISSIONS = {"start": "allowStart", "stop": "allowStop", "restart": "allowRestart"}
 ERRORS = {
     "invalid_request": 400, "unauthorized": 401, "forbidden": 403, "not_found": 404,
     "capability_unavailable": 503, "revision_conflict": 409, "cooldown_active": 409,
-    "approval_expired": 409, "invalid_approval": 409, "unsupported_media_type": 415,
+    "idempotency_conflict": 409, "approval_expired": 409, "invalid_approval": 409, "unsupported_media_type": 415,
     "payload_too_large": 413, "internal_error": 500,
 }
-THUMBNAIL_MIME = {"image/png", "image/jpeg", "image/webp", "image/svg+xml"}
+RICH_FEATURES = {"media": "supportsMedia", "replyTo": "supportsReply",
+                 "mentionId": "supportsMention", "proactive": "supportsProactive"}
+LIST_IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                    ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml"}
+THUMBNAIL_MIME = {"image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"}
 PUBLIC_AGENT_KEYS = {"verbosity", "maxSteps", "workspaceMode", "tags", "temperature", "maxTokens", "enabled"}
 
 
@@ -84,7 +94,14 @@ def redact(text, token=""):
     text = re.sub(r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----",
                   "[redacted]", text, flags=re.S | re.I)
     text = re.sub(r"(\bhttps?://)[^/?#\s@]+@", r"\1", text, flags=re.I)
-    return SECRET_TEXT.sub(lambda match: (match.group(1) or match.group(2)) + "[redacted]", text)
+    def replace_secret(match):
+        if match[1]:
+            return match[1] + "[redacted]"
+        value = match[3]
+        quote = value[0] if len(value) > 1 and value[0] == value[-1] and value[0] in ('"', "'") else ""
+        return match[2] + quote + "[redacted]" + quote
+
+    return SECRET_TEXT.sub(replace_secret, text)
 
 
 def public(value, token=""):
@@ -175,6 +192,37 @@ def file_content(path, max_bytes=MAX_DOCUMENT):
     if len(content) > max_bytes:
         fail("payload_too_large", "The requested file is too large.")
     return content, modified
+
+
+def contained_file(folder, filename, max_bytes):
+    """Open a regular file relative to the configured directory without following links."""
+    if Path(filename).name != filename or filename in ("", ".", "..") or "/" in filename or "\\" in filename:
+        fail("invalid_request", "Invalid media filename.")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        if hasattr(os, "O_NOFOLLOW") and os.open in os.supports_dir_fd:
+            root = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                fd = os.open(filename, flags | os.O_NOFOLLOW, dir_fd=root)
+            finally:
+                os.close(root)
+            expected = None
+        else:
+            path = folder / filename
+            expected = path.lstat()
+            if folder.is_symlink() or not stat.S_ISREG(expected.st_mode):
+                raise OSError("Unsafe media path.")
+            fd = os.open(path, flags)
+        with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode) or (expected and not os.path.samestat(expected, info)):
+                raise OSError("Unsafe media path.")
+            content = handle.read(max_bytes + 1)
+    except OSError:
+        fail("invalid_request", "A media file is missing or outside the library.")
+    if len(content) > max_bytes:
+        fail("payload_too_large", "The requested media file is too large.")
+    return content, info.st_mtime
 
 
 def yaml_line(line):
@@ -283,11 +331,11 @@ def load_config(path):
     if not isinstance(configured, dict) or configured.get("preset") not in PRESETS:
         raise ValueError("Unknown host preset.")
     preset = Path(__file__).resolve().parent / "presets" / (configured["preset"] + ".yaml")
-    config = {**read_config(preset), **configured}
+    config = {"shortcuts": [], **read_config(preset), **configured}
     if set(config) != {"preset", "services", "documents", "memory", "model", "media", "messaging",
-                       "backups", "logs", "actions"}:
+                       "backups", "logs", "actions", "shortcuts"}:
         raise ValueError("Unexpected host configuration section.")
-    for key in ("services", "documents", "logs"):
+    for key in ("services", "documents", "logs", "shortcuts"):
         items = config[key]
         if (not isinstance(items, list) or any(not isinstance(item, dict) or not valid_id(item.get("id")) for item in items)
                 or len({item["id"] for item in items}) != len(items)):
@@ -296,10 +344,21 @@ def load_config(path):
         if not isinstance(config[key], dict) or type(config[key].get("enabled")) is not bool:
             raise ValueError("Invalid capability configuration.")
     for key, fields in {"memory": ("rootDir", "gitRepoDir"), "model": ("configPath",),
-                        "media": ("dir", "indexFile"), "backups": ("dir",)}.items():
+                        "media": ("dir", "indexFile", "mountPrefix"), "backups": ("dir",)}.items():
         for field in fields:
             if field in config[key] and not config[key][field].startswith('/'):
                 raise ValueError("Configure absolute host paths.")
+    messaging = config["messaging"]
+    if any(key in messaging and type(messaging[key]) is not bool
+           for key in ("allowCustomTarget", *RICH_FEATURES.values())):
+        raise ValueError("Invalid messaging extension setting.")
+    if "tokenFile" in messaging and (messaging.get("adapter") != "onebot-ws"
+            or not isinstance(messaging["tokenFile"], str) or not messaging["tokenFile"].startswith("/")):
+        raise ValueError("Configure an absolute OneBot token file path.")
+    if config["media"].get("manifestFormat", "canto") not in ("canto", "list"):
+        raise ValueError("Invalid media manifest format.")
+    for shortcut in config["shortcuts"]:
+        validate_shortcut(shortcut)
     for doc in config["documents"]:
         if not doc["path"].startswith('/'):
             raise ValueError("Configure absolute document paths.")
@@ -309,14 +368,102 @@ def load_config(path):
 
 
 def command_args(command):
-    args = shlex.split(command)
-    if not args:
-        raise ValueError("Empty configured command.")
+    args = shlex.split(command) if isinstance(command, str) else command
+    if not isinstance(args, list) or not args or not nonempty(args[0]) or any(
+            not isinstance(arg, str) or "\0" in arg for arg in args):
+        raise ValueError("Invalid configured command.")
     return args
 
 
+def validate_shortcut(config):
+    required = {"id", "name", "command", "requiresApproval"}
+    optional = {"description", "category", "icon", "timeoutSeconds", "cooldownSeconds", "params"}
+    if (not required <= config.keys() or config.keys() - required - optional or not nonempty(config["name"])
+            or type(config["requiresApproval"]) is not bool
+            or any(key in config and not nonempty(config[key]) for key in ("description", "category", "icon"))):
+        raise ValueError("Invalid shortcut configuration.")
+    command_args(config["command"])
+    for key, default, minimum, maximum in (("timeoutSeconds", 25, 1, 90), ("cooldownSeconds", 0, 0, None)):
+        value = config.get(key, default)
+        if type(value) is not int or value < minimum or (maximum is not None and value > maximum):
+            raise ValueError("Invalid shortcut timing.")
+    params = config.get("params", [])
+    if not isinstance(params, list) or len(params) > 32:
+        raise ValueError("Invalid shortcut parameters.")
+    seen = set()
+    for param in params:
+        if (not isinstance(param, dict) or param.keys() - {"id", "label", "type", "required"}
+                or not valid_id(param.get("id")) or param["id"] in seen or not nonempty(param.get("label"))
+                or param.get("type") not in ("string", "boolean") or type(param.get("required", False)) is not bool):
+            raise ValueError("Invalid shortcut parameter definition.")
+        seen.add(param["id"])
+
+
+def process_environment():
+    return {"PATH": os.defpath, "LANG": "C.UTF-8", "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def run_bounded(args, input_data, *, seconds, limit, truncate=False):
+    """Run a fixed argv with a deadline for the process and its inherited pipes."""
+    deadline = time.monotonic() + seconds
+    process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               env=process_environment(), start_new_session=os.name == "posix", bufsize=0)
+    output = bytearray()
+    oversized = threading.Event()
+
+    def kill():
+        with contextlib.suppress(ProcessLookupError):
+            if os.name == "posix":
+                os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
+
+    def feed():
+        with process.stdin:
+            remaining = memoryview(input_data)
+            try:
+                while remaining:
+                    written = process.stdin.write(remaining)
+                    remaining = remaining[written:]
+            except OSError:
+                pass
+
+    def collect():
+        with process.stdout:
+            while True:
+                capacity = limit - len(output)
+                chunk = process.stdout.read(16384 if truncate else min(16384, capacity + 1))
+                if not chunk:
+                    break
+                output.extend(chunk[:capacity])
+                if len(chunk) > capacity and not truncate:
+                    oversized.set()
+                    kill()
+                    break
+
+    workers = [threading.Thread(target=target, daemon=True) for target in (feed, collect)]
+    try:
+        for worker in workers:
+            worker.start()
+        process.wait(timeout=max(0, deadline - time.monotonic()))
+        for worker in workers:
+            worker.join(max(0, deadline - time.monotonic()))
+            if worker.is_alive():
+                raise subprocess.TimeoutExpired(args, seconds)
+        if oversized.is_set():
+            unavailable("The configured command returned too much data.")
+        if process.returncode:
+            unavailable("The configured command did not complete successfully.")
+        return bytes(output)
+    except BaseException:
+        kill()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=1)
+        raise
+
+
 def run(args, *, seconds=10, input_data=None, extra_env=None):
-    env = {"PATH": os.defpath, "LANG": "C.UTF-8", "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1"}
+    env = process_environment()
     if extra_env:
         env.update(extra_env)
     return subprocess.run(args, input=input_data, capture_output=True, timeout=seconds, env=env, check=False)
@@ -370,6 +517,7 @@ class Daemon:
         self.status_generation = 0
         self.cpu_sample = self.cpu()
         self.adapters = Messaging(self)
+        self.shortcuts = ShortcutDeck(self)
         self.log_slots = threading.BoundedSemaphore(16)
 
     def authorized(self, header):
@@ -410,6 +558,21 @@ class Daemon:
         modules["hostShutdown"] = availability(config["actions"]["allowHostShutdown"])
         sources = [{key: entry[key] for key in ("id", "label", "provider")} for entry in config["logs"]]
         return {"modules": modules, "logSources": sources}
+
+    def extensions(self):
+        config = self.config["messaging"]
+        enabled = config["enabled"] and config["adapter"] != "none"
+        adapter = config["adapter"]
+        messaging = {key: enabled and config.get(key, False) for key in ("allowCustomTarget", *RICH_FEATURES.values())}
+        messaging["supportedMediaKinds"] = (["image"] if adapter == "onebot-ws" else ["image", "audio", "video"]
+                                            ) if messaging["supportsMedia"] else []
+        messaging["supportsReceipts"] = enabled and adapter in ("command", "onebot-ws", "webhook")
+        media = self.config["media"]
+        manifest = media.get("manifestFormat", "canto")
+        count = len(self.config.get("shortcuts", []))
+        return {"apiVersion": "v1", "messaging": messaging,
+                "media": {"writable": media["enabled"] and manifest == "canto", "manifestFormat": manifest},
+                "shortcuts": {"available": bool(count), "count": count}}
 
     @staticmethod
     def cpu():
@@ -881,7 +1044,98 @@ class Daemon:
 
     def media_index(self):
         folder, index = self.media_paths()
+        if self.list_manifest():
+            items = {}
+            mount_prefix = self.config["media"].get("mountPrefix")
+            for item_id, (entry, filename) in self.list_media_entries(folder, index, mount_prefix).items():
+                items[item_id] = self.list_media_item(folder, item_id, entry, filename)[0]
+            return folder, index, items
         return folder, index, json_file(index, {})
+
+    def list_manifest(self):
+        return self.config["media"].get("manifestFormat", "canto") == "list"
+
+    def require_writable_media(self):
+        if self.list_manifest():
+            fail("forbidden", "This media library is read-only.")
+        self.require("media")
+
+    @staticmethod
+    def list_media_entries(folder, index, mount_prefix=None):
+        try:
+            manifest = decode_json(file_content(index)[0])
+        except (OSError, ValueError, RecursionError):
+            fail("invalid_request", "The media manifest could not be read.")
+        if not isinstance(manifest, list):
+            fail("invalid_request", "The media manifest must be an array.")
+        items = {}
+        normalized_prefix = mount_prefix.rstrip("/") if isinstance(mount_prefix, str) and mount_prefix.startswith("/") else None
+        for entry in manifest:
+            if not isinstance(entry, dict):
+                fail("invalid_request", "Invalid media manifest entry.")
+            if entry.get("blocked") is True:
+                continue
+            raw_id = entry.get("id")
+            item_id = str(raw_id) if type(raw_id) is int else raw_id
+            if not valid_id(item_id) or item_id in items:
+                fail("invalid_request", "Invalid or duplicate media manifest ID.")
+            source = entry.get("file")
+            if not nonempty(source) or ".." in source or "\0" in source:
+                fail("invalid_request", "Invalid media manifest filename.")
+            filename = Path(source).name
+            allowed_sources = {filename, str(folder / filename)}
+            if normalized_prefix:
+                allowed_sources.add(f"{normalized_prefix}/{filename}")
+            # Accept basenames, canonical host paths, or configured container mountPrefix children.
+            if not filename or "/" in filename or "\\" in filename or source not in allowed_sources:
+                fail("invalid_request", "A media manifest path is outside the library.")
+            items[item_id] = (entry, filename)
+        return items
+
+    @staticmethod
+    def list_media_item(folder, item_id, entry, filename):
+        binary, modified = contained_file(folder, filename, MAX_MEDIA)
+        mime = next((mime for signature, mime in ((b"\x89PNG\r\n\x1a\n", "image/png"),
+                    (b"\xff\xd8\xff", "image/jpeg"), (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"))
+                     if binary.startswith(signature)), None)
+        if mime is None:
+            mime = ("image/webp" if binary[:4] == b"RIFF" and binary[8:12] == b"WEBP"
+                    else LIST_IMAGE_TYPES.get(Path(filename).suffix.lower(), ""))
+        Daemon.media_type("image", mime, binary)
+        desc = entry.get("desc")
+        alias = entry.get("alias")
+        tags = entry.get("tags")
+        title = alias if nonempty(alias) else desc if nonempty(desc) else filename
+        description = [desc] if nonempty(desc) else []
+        if isinstance(tags, list):
+            labels = ", ".join(tag for tag in tags if nonempty(tag))
+            if labels:
+                description.append(labels)
+        item = {"id": item_id, "title": title, "kind": "image", "mimeType": mime,
+                "sizeBytes": len(binary), "revision": digest(binary), "updatedAt": stamp(modified)}
+        if description:
+            item["description"] = "\n".join(description)
+        return item, binary
+
+    def image_media(self, item_id, expected=None):
+        folder, index = self.media_paths()
+        if self.list_manifest():
+            mount_prefix = self.config["media"].get("mountPrefix")
+            found = self.list_media_entries(folder, index, mount_prefix).get(item_id)
+            if not found:
+                missing("The media item was not found.")
+            item, binary = self.list_media_item(folder, item_id, *found)
+        else:
+            item = json_file(index, {}).get(item_id)
+            if not item:
+                missing("The media item was not found.")
+            if item["kind"] != "image":
+                fail("unsupported_media_type", "This operation requires an image.")
+            binary, _modified = contained_file(folder, item_id + ".blob", MAX_MEDIA)
+            self.media_type("image", item["mimeType"], binary)
+        if expected is not None:
+            revision(expected, item["revision"])
+        return folder, item, binary
 
     @staticmethod
     def media_type(kind, media_type, binary):
@@ -916,6 +1170,7 @@ class Daemon:
             fail("unsupported_media_type", "The payload does not match a supported media type.")
 
     def upload(self, data):
+        self.require_writable_media()
         shape(data, ("title", "kind", "mimeType", "contentBase64"), ("description",))
         ensure_strings(data, "title", "kind", "mimeType", "contentBase64")
         ensure_strings(data, "description", empty=True)
@@ -941,6 +1196,7 @@ class Daemon:
         return item
 
     def update_media(self, entry, data):
+        self.require_writable_media()
         shape(data, ("revision",), ("title", "description"))
         ensure_strings(data, "revision", "title")
         ensure_strings(data, "description", empty=True)
@@ -969,6 +1225,7 @@ class Daemon:
                 (folder / ".thumbnails" / f"{item_id}-{item_revision}.{extension}").unlink(missing_ok=True)
 
     def delete_media(self, entry):
+        self.require_writable_media()
         with self.lock:
             folder, index, items = self.media_index()
             item = items.pop(entry, None)
@@ -981,20 +1238,26 @@ class Daemon:
         if not nonempty(requested_revision):
             fail("invalid_request", "A media revision is required.")
         with self.lock:
-            folder, _index, items = self.media_index()
-            item = items.get(entry)
-            if not item:
-                missing("The media item was not found.")
-            revision(requested_revision, item["revision"])
-            if item["kind"] != "image":
-                missing("This media item has no thumbnail.")
-            thumbnail_dir = folder / ".thumbnails"
+            if self.list_manifest():
+                folder, item, raw = self.image_media(entry, requested_revision)
+                thumbnail_dir = self.state_dir / "thumbnails"
+            else:
+                folder, _index, items = self.media_index()
+                item = items.get(entry)
+                if not item:
+                    missing("The media item was not found.")
+                revision(requested_revision, item["revision"])
+                if item["kind"] != "image":
+                    missing("This media item has no thumbnail.")
+                thumbnail_dir = folder / ".thumbnails"
+                raw = None
             name = entry + "-" + item["revision"]
             for extension in ("webp", "png"):
                 cached = thumbnail_dir / (name + "." + extension)
                 if cached.is_file():
                     return self.thumbnail_data(item, "image/" + extension, cached.read_bytes())
-            raw, _modified = file_content(folder / (entry + ".blob"), MAX_MEDIA)
+            if raw is None:
+                raw, _modified = file_content(folder / (entry + ".blob"), MAX_MEDIA)
             try:
                 from PIL import Image, UnidentifiedImageError
             except ImportError:
@@ -1111,7 +1374,7 @@ class Daemon:
                 return Archive(handle, stat.st_size, path.name)
         missing("The backup was not found.")
 
-    def route(self, method, raw_path, authorization, data=None):
+    def route(self, method, raw_path, authorization, data=None, idempotency_key=None):
         owner = self.authorized(authorization)
         try:
             parsed = urlsplit(raw_path)
@@ -1127,9 +1390,22 @@ class Daemon:
             return values[0] if values else None
 
         if method == "GET" and path == "health":
-            return Response(value={"apiVersion": "v1", "daemonVersion": "1.0.0", "hostId": self.host_id, "status": "ok"})
+            return Response(value={"apiVersion": "v1", "daemonVersion": "1.2.0", "hostId": self.host_id, "status": "ok"})
         if method == "GET" and path == "capabilities":
             return Response(value=self.capabilities())
+        if method == "GET" and path == "extensions":
+            return Response(value=self.extensions())
+        if method == "GET" and path == "shortcuts":
+            return Response(value=self.shortcuts.list())
+        shortcut_run = re.fullmatch(r"shortcuts/runs/([^/]+)", path)
+        if method == "GET" and shortcut_run:
+            return Response(value=self.shortcuts.get_run(unquote(shortcut_run[1]), owner))
+        shortcut = re.fullmatch(r"shortcuts/([^/]+)/(prepare|run)", path)
+        if method == "POST" and shortcut:
+            entry = unquote(shortcut[1])
+            if shortcut[2] == "prepare":
+                return Response(201, self.shortcuts.prepare(entry, owner, data))
+            return Response(202, self.shortcuts.run(entry, owner, data))
         if method == "GET" and path == "status":
             return Response(value=self.status())
         if method == "POST" and (path == "actions/prepare" or path == "backups"):
@@ -1155,14 +1431,17 @@ class Daemon:
             if method == "PATCH":
                 return Response(value=self.patch_agent(data, owner))
         if path == "media":
+            if method in ("POST", "PATCH", "DELETE") and self.list_manifest():
+                self.require_writable_media()
             if method == "GET":
                 return Response(value=list(self.media_index()[2].values()))
             if method == "POST":
                 return Response(201, self.upload(data))
         if method == "GET" and path == "messaging/conversations":
-            return Response(value=self.adapters.conversations())
+            return Response(value=self.adapters.conversations(rich=parameter("view") == "rich"))
         if method == "POST" and path == "messaging/send":
-            return Response(201, self.adapters.send(data))
+            return Response(201, self.adapters.send(data, owner, rich=parameter("view") == "rich",
+                                                    idempotency_key=idempotency_key))
         if method == "GET" and path == "backups":
             return Response(value=self.backups())
         if method == "GET" and path == "logs":
@@ -1204,9 +1483,157 @@ class Daemon:
         missing("This endpoint was not found.")
 
 
+class ShortcutDeck:
+    def __init__(self, daemon):
+        self.daemon = daemon
+        self.config = {item["id"]: item for item in daemon.config.get("shortcuts", [])}
+        self.lock = threading.Lock()
+        self.approvals = {}
+        self.runs = {}
+        self.active = set()
+        self.cooldowns = {}
+
+    def list(self):
+        now = time.monotonic()
+        with self.lock:
+            result = []
+            for entry, config in self.config.items():
+                item = {key: config[key] for key in
+                        ("id", "name", "description", "category", "icon", "requiresApproval", "params") if key in config}
+                item["cooldownSeconds"] = config.get("cooldownSeconds", 0)
+                remaining = self.cooldowns.get(entry, 0) - now
+                if remaining > 0:
+                    item["cooldownUntil"] = stamp(time.time() + remaining)
+                result.append(item)
+            return result
+
+    def inputs(self, entry, data, run=False):
+        if not valid_id(entry):
+            fail("invalid_request", "Invalid shortcut ID.")
+        config = self.config.get(entry)
+        if not config:
+            missing("The shortcut was not found.")
+        data = shape({} if data is None else data, (), ("params", "runId", "ackNonce") if run else ("params",))
+        params = data.get("params", {})
+        definitions = {param["id"]: param for param in config.get("params", [])}
+        if (not isinstance(params, dict) or params.keys() - definitions.keys()
+                or any(param.get("required") and key not in params for key, param in definitions.items())):
+            fail("invalid_request", "Unknown or missing shortcut parameters.")
+        for key, value in params.items():
+            expected = definitions[key]["type"]
+            if ((expected == "boolean" and type(value) is not bool)
+                    or (expected == "string" and (not isinstance(value, str) or len(value) > 4096))):
+                fail("invalid_request", "A shortcut parameter has an invalid value.")
+        return config, params, data
+
+    def prepare(self, entry, owner, data):
+        _config, params, _data = self.inputs(entry, data)
+        with self.lock:
+            now = time.monotonic()
+            # Keep expired nonces briefly so late confirmations can report expiry.
+            self.approvals = {key: approval for key, approval in self.approvals.items() if approval["deadline"] > now - 60}
+            if len(self.approvals) >= 512:
+                unavailable("Too many pending shortcut approvals.")
+            run_id = new_id()
+            prepared = {"shortcutId": entry, "runId": run_id, "ackNonce": secrets.token_urlsafe(32),
+                        "expiresAt": stamp(time.time() + 60)}
+            self.approvals[owner, run_id] = {"public": prepared, "params": params, "deadline": now + 60}
+            return prepared.copy()
+
+    def run(self, entry, owner, data):
+        config, params, data = self.inputs(entry, data, run=True)
+        run_id = data.get("runId")
+        nonce = data.get("ackNonce")
+        if ("runId" in data and not valid_id(run_id)) or ("ackNonce" in data and not nonempty(nonce)):
+            fail("invalid_request", "Invalid shortcut run ID or confirmation.")
+        with self.lock:
+            if run_id is None and nonce is not None:
+                run_id = next((key[1] for key, record in self.runs.items()
+                               if key[0] == owner and record["nonce"] == nonce), None)
+                if run_id is None:
+                    run_id = next((key[1] for key, approval in self.approvals.items()
+                                   if key[0] == owner and approval["public"]["ackNonce"] == nonce), None)
+            run_id = run_id or new_id()
+            key = (owner, run_id)
+            existing = self.runs.get(key)
+            approval = self.approvals.get(key)
+            if existing:
+                if existing["run"]["shortcutId"] != entry or existing["params"] != params:
+                    fail("idempotency_conflict", "The shortcut run ID was used for different inputs.")
+                if existing["nonce"] != nonce:
+                    fail("invalid_approval", "The shortcut confirmation is invalid.")
+                return existing["run"].copy()
+            now = time.monotonic()
+            if config["requiresApproval"] or nonce is not None or approval:
+                if (not approval or approval["public"]["ackNonce"] != nonce
+                        or approval["public"]["shortcutId"] != entry or approval["params"] != params):
+                    fail("invalid_approval", "The shortcut confirmation is invalid.")
+                if now >= approval["deadline"]:
+                    fail("approval_expired", "The shortcut confirmation expired.")
+            remaining = self.cooldowns.get(entry, 0) - now
+            if remaining > 0:
+                fail("cooldown_active", "The shortcut cooldown is active.", cooldownUntil=stamp(time.time() + remaining))
+            if entry in self.active:
+                fail("cooldown_active", "This shortcut is already running.")
+            if len(self.active) >= 8:
+                unavailable("Too many shortcuts are running.")
+            if len(self.runs) >= 512:
+                oldest = next(key for key, record in self.runs.items() if "finishedAt" in record["run"])
+                del self.runs[oldest]
+            at = stamp()
+            run = {"id": run_id, "shortcutId": entry, "status": "queued", "createdAt": at, "updatedAt": at}
+            record = {"run": run, "params": params, "nonce": nonce}
+            self.runs[key] = record
+            self.active.add(entry)
+            self.cooldowns[entry] = now + config.get("cooldownSeconds", 0)
+            try:
+                threading.Thread(target=self.execute, args=(config, record), daemon=True).start()
+            except RuntimeError:
+                self.active.remove(entry)
+                self.cooldowns.pop(entry, None)
+                del self.runs[key]
+                raise
+            return run.copy()
+
+    def execute(self, config, record):
+        run = record["run"]
+        with self.lock:
+            run.update(status="running", updatedAt=stamp())
+        try:
+            raw = run_bounded(command_args(config["command"]), encode_json(record["params"]),
+                              seconds=config.get("timeoutSeconds", 25), limit=128 * 1024, truncate=True)
+            text = raw.decode("utf-8", errors="replace")
+            try:
+                output = decode_json(text)
+            except (ValueError, RecursionError):
+                output = None
+            if (not isinstance(output, dict) or output.get("format") not in ("text", "markdown", "json")
+                    or not isinstance(output.get("value"), str)):
+                output = {"format": "text", "value": text}
+            result = {"status": "succeeded", "output": {"format": output["format"],
+                                                       "value": redact(output["value"], self.daemon.token)}}
+        except Exception as error:
+            message = "The shortcut timed out." if isinstance(error, subprocess.TimeoutExpired) else "The shortcut command failed."
+            result = {"status": "failed", "error": {"code": "internal_error", "message": message}}
+        with self.lock:
+            finished = stamp()
+            run.update(result, finishedAt=finished, updatedAt=finished)
+            self.active.remove(config["id"])
+
+    def get_run(self, run_id, owner):
+        if not valid_id(run_id):
+            fail("invalid_request", "Invalid shortcut run ID.")
+        with self.lock:
+            record = self.runs.get((owner, run_id))
+            if not record:
+                missing("The shortcut run was not found.")
+            return record["run"].copy()
+
+
 class OneBot:
     """Small WebSocket client for OneBot v11 JSON request/response actions."""
-    def __init__(self, endpoint):
+    def __init__(self, endpoint, token=None):
+        self.token = token
         self.url = urlsplit(endpoint)
         if self.url.scheme not in ("ws", "wss") or not self.url.hostname or self.url.username or self.url.fragment:
             raise ValueError("Invalid OneBot endpoint.")
@@ -1227,8 +1654,10 @@ class OneBot:
             if self.url.query:
                 path += "?" + self.url.query
             request = f"GET {path} HTTP/1.1\r\nHost: {self.url.netloc}\r\nUpgrade: websocket\r\n"
-            request += f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
-            self.socket.sendall(request.encode("ascii"))
+            request += f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
+            if self.token:
+                request += f"Authorization: Bearer {self.token}\r\n"
+            self.socket.sendall((request + "\r\n").encode("ascii"))
             status = self.reader.readline(2048).split()
             headers = {}
             for _ in range(40):
@@ -1309,15 +1738,29 @@ class OneBot:
 
 
 class Messaging:
+    MESSAGE_FIELDS = ("id", "conversationId", "direction", "text", "sentAt")
+    RICH_FIELDS = ("kind", "mediaId", "receipt", "remoteMessageId")
+
     def __init__(self, daemon):
         self.daemon = daemon
         self.state_file = daemon.state_dir / "messages.json"
         self.lock = threading.Lock()
+        self.requests = {}
+
+    @staticmethod
+    def onebot(config):
+        token = None
+        if "tokenFile" in config:
+            raw = file_content(Path(config["tokenFile"]), 4096)[0].strip()
+            if not re.fullmatch(rb"[\x21-\x7e]{1,4096}", raw):
+                unavailable("The OneBot bearer token file is invalid.")
+            token = raw.decode("ascii")
+        return OneBot(config["endpoint"], token)
 
     def remote(self, config, operation, data=None):
         if config["adapter"] == "command":
             args = [*command_args(config["command"]), operation]
-            result = command_result(run(args, input_data=encode_json(data) if data is not None else b"", seconds=12))
+            result = run_bounded(args, encode_json(data) if data is not None else b"", seconds=38, limit=1024 * 1024)
         else:
             endpoint = config["endpoint"]
             if urlsplit(endpoint).scheme not in ("http", "https"):
@@ -1332,33 +1775,66 @@ class Messaging:
         return decode_json(result) if result else None
 
     @staticmethod
-    def message(value, conversation_id):
+    def remote_id(value):
+        if type(value) is int:
+            return str(value)
+        if nonempty(value) and len(value) <= 4096:
+            return value
+        return None
+
+    @classmethod
+    def message(cls, value, conversation_id, defaults=None):
         if (not isinstance(value, dict) or not valid_id(value.get("id")) or value.get("conversationId") != conversation_id
-                or value.get("direction") not in ("incoming", "outgoing") or not nonempty(value.get("text"))
-                or not nonempty(value.get("sentAt"))):
+                or value.get("direction") not in ("incoming", "outgoing") or not nonempty(value.get("sentAt"))):
             unavailable("The messaging adapter returned an invalid message.")
-        return {key: value[key] for key in ("id", "conversationId", "direction", "text", "sentAt")}
+        defaults = defaults or {}
+        kind = value.get("kind", defaults.get("kind"))
+        text = value.get("text")
+        if text in (None, "") and kind == "media":
+            text = defaults.get("text") or "[media]"
+        if not nonempty(text):
+            unavailable("The messaging adapter returned an invalid message.")
+        result = {key: text if key == "text" else value[key] for key in cls.MESSAGE_FIELDS}
+        if kind in ("text", "media"):
+            result["kind"] = kind
+        media_id = value.get("mediaId", defaults.get("mediaId"))
+        if valid_id(media_id):
+            result["mediaId"] = media_id
+        for key in ("receipt", "remoteMessageId"):
+            if (identifier := cls.remote_id(value.get(key))) is not None:
+                result[key] = identifier
+        return result
+
+    @classmethod
+    def project(cls, message, rich):
+        fields = cls.MESSAGE_FIELDS + cls.RICH_FIELDS if rich else cls.MESSAGE_FIELDS
+        return {key: message[key] for key in fields if key in message}
 
     def conversation_list(self, config):
         if config["adapter"] == "onebot-ws":
-            with OneBot(config["endpoint"]) as bot:
+            with self.onebot(config) as bot:
                 groups = bot.call("get_group_list") or []
                 contacts = bot.call("get_friend_list") or []
-            saved = json_file(self.state_file, {})
-            result = []
-            for records, kind, prefix, id_key, label in (
-                (groups, "group", "group-", "group_id", "group_name"),
-                (contacts, "direct", "direct-", "user_id", "nickname"),
+            with self.lock:
+                saved = json_file(self.state_file, {})
+            result = {}
+            for records, kind, id_key, label in (
+                (groups, "group", "group_id", "group_name"),
+                (contacts, "direct", "user_id", "nickname"),
             ):
                 for record in records:
                     remote_id = str(record[id_key])
                     if not re.fullmatch(r"[0-9]{1,30}", remote_id):
                         continue
-                    entry = prefix + remote_id
+                    entry = kind + "-" + remote_id
                     messages = saved.get(entry, [])
-                    result.append({"id": entry, "kind": kind, "label": record.get(label) or entry, "messages": messages,
-                                   "updatedAt": messages[-1]["sentAt"] if messages else stamp(0)})
-            return result
+                    result[entry] = {"id": entry, "kind": kind, "label": record.get(label) or entry, "messages": messages,
+                                     "updatedAt": messages[-1]["sentAt"] if messages else stamp(0)}
+            for entry, messages in saved.items():
+                if entry not in result and messages and re.fullmatch(r"(?:direct|group)-[0-9]{1,30}", entry):
+                    result[entry] = {"id": entry, "kind": entry.split("-", 1)[0], "label": entry,
+                                     "messages": messages, "updatedAt": messages[-1]["sentAt"]}
+            return list(result.values())
 
         data = self.remote(config, "conversations")
         if not isinstance(data, list):
@@ -1375,42 +1851,166 @@ class Messaging:
             result.append(metadata)
         return result
 
-    def conversations(self):
+    def conversations(self, *, rich=False):
         config = self.daemon.require("messaging")
         try:
-            return sorted(self.conversation_list(config), key=lambda item: item["updatedAt"], reverse=True)
-        except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, URLError):
+            records = sorted(self.conversation_list(config), key=lambda item: item["updatedAt"], reverse=True)
+            return [{**item, "messages": [self.project(message, rich) for message in item["messages"]]} for item in records]
+        except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, RecursionError, URLError):
             unavailable("The messaging adapter is unavailable.")
 
-    def send(self, data):
-        shape(data, ("conversationId", "text"))
-        ensure_strings(data, "text")
-        entry = data["conversationId"]
-        if not valid_id(entry):
+    @staticmethod
+    def validate(data, rich):
+        if not rich:
+            shape(data, ("conversationId", "text"))
+            ensure_strings(data, "text")
+            if not valid_id(data["conversationId"]):
+                fail("invalid_request", "Invalid conversation ID.")
+            return
+        shape(data, (), ("conversationId", "target", "kind", "text", "mediaId", "mediaRevision", "replyTo",
+                         "mentionId", "proactive", "idempotencyKey"))
+        if ("conversationId" in data) == ("target" in data):
+            fail("invalid_request", "Select exactly one message recipient.")
+        if "conversationId" in data and not valid_id(data["conversationId"]):
             fail("invalid_request", "Invalid conversation ID.")
+        if "target" in data:
+            target = shape(data["target"], ("kind", "id"))
+            if (target["kind"] not in ("direct", "group") or not nonempty(target["id"])
+                    or len(target["id"]) > 128 or not target["id"].strip()
+                    or any(ord(char) < 32 or ord(char) == 127 for char in target["id"])):
+                fail("invalid_request", "Invalid message target.")
+        ensure_strings(data, "text", empty=True)
+        ensure_strings(data, "mediaRevision", "replyTo", "mentionId", "idempotencyKey")
+        if (len(data.get("text", "")) > MAX_DOCUMENT or any(len(data.get(key, "")) > 256 for key in
+                ("mediaRevision", "replyTo", "mentionId"))):
+            fail("invalid_request", "A message field is too long.")
+        kind = data.get("kind", "text")
+        if kind not in ("text", "media") or ("proactive" in data and type(data["proactive"]) is not bool):
+            fail("invalid_request", "Invalid message options.")
+        if kind == "media":
+            if not valid_id(data.get("mediaId")):
+                fail("invalid_request", "A media message requires a valid media ID.")
+        elif not nonempty(data.get("text")) or "mediaId" in data or "mediaRevision" in data:
+            fail("invalid_request", "A text message requires text.")
+
+    def send(self, data, owner, *, rich=False, idempotency_key=None):
+        self.validate(data, rich)
+        key = data.get("idempotencyKey")
+        if idempotency_key is not None:
+            if key is not None and key != idempotency_key:
+                fail("invalid_request", "The body and header idempotency keys differ.")
+            key = idempotency_key
+        if key is None:
+            return self.project(self.deliver(data, rich), rich)
+        if not re.fullmatch(r"[\x21-\x7e]{1,128}", key):
+            fail("invalid_request", "Invalid idempotency key.")
+        payload = {key: value for key, value in data.items() if key != "idempotencyKey"}
+        fingerprint = digest(json.dumps(payload, sort_keys=True, ensure_ascii=True).encode())
+        cache_key = (owner, key)
+        with self.lock:
+            now = time.monotonic()
+            self.requests = {k: request for k, request in self.requests.items() if request["expires"] > now}
+            previous = self.requests.get(cache_key)
+            if previous:
+                if previous["fingerprint"] != fingerprint:
+                    fail("idempotency_conflict", "The idempotency key was used for a different message.")
+                record = previous
+            else:
+                if len(self.requests) >= 256:
+                    unavailable("Too many recent idempotency keys.")
+                record = {"fingerprint": fingerprint, "expires": float("inf"), "done": threading.Event()}
+                self.requests[cache_key] = record
+        if previous:
+            if not record["done"].wait(40):
+                unavailable("A message with this idempotency key is still sending.")
+        else:
+            try:
+                adapter_data = {**data, "idempotencyKey": key} if rich else data
+                record["message"] = self.deliver(adapter_data, rich)
+            except ApiError as error:
+                record["error"] = error
+            except Exception:
+                record["error"] = ApiError("internal_error", "The messaging adapter could not complete the request.")
+            finally:
+                with self.lock:
+                    record["expires"] = time.monotonic() + 300
+                    record["done"].set()
+        if "error" in record:
+            error = record["error"]
+            raise ApiError(error.code, error.payload["message"], **error.payload.get("details", {}))
+        return self.project(record["message"], rich)
+
+    def deliver(self, data, rich):
         config = self.daemon.require("messaging")
-        if not any(item["id"] == entry for item in self.conversations()):
+        target = data.get("target")
+        custom = config.get("allowCustomTarget", False) if rich else False
+        if target and not custom:
+            fail("forbidden", "Custom message targets are disabled.")
+        features = {"media": data.get("kind") == "media", "replyTo": "replyTo" in data,
+                    "mentionId": "mentionId" in data, "proactive": data.get("proactive", False)}
+        for feature, used in features.items():
+            if used and not config.get(RICH_FEATURES[feature], False):
+                fail("forbidden", "This messaging feature is disabled.")
+        if target:
+            remote = target["id"]
+            entry = target["kind"] + "-" + remote
+            if not valid_id(entry):
+                entry = target["kind"] + "-" + digest(remote.encode())
+        else:
+            entry = data["conversationId"]
+        if not custom and not any(item["id"] == entry for item in self.conversations(rich=rich)):
             missing("The conversation was not found.")
         try:
             if config["adapter"] == "onebot-ws":
-                kind, remote_id = entry.split("-", 1)
-                group = kind == "group"
-                with OneBot(config["endpoint"]) as bot:
-                    bot.call("send_group_msg" if group else "send_private_msg",
-                             {"group_id" if group else "user_id": int(remote_id), "message": data["text"], "auto_escape": True})
-                message = {"id": new_id(), "conversationId": entry, "direction": "outgoing", "text": data["text"], "sentAt": stamp()}
-                with self.lock:
-                    saved = json_file(self.state_file, {})
-                    saved[entry] = [*saved.get(entry, [])[-99:], message]
-                    with contextlib.suppress(OSError):
-                        atomic_write(self.state_file, encode_json(saved))
-                return message
-            result = self.message(self.remote(config, "send", data), entry)
+                return self.send_onebot(config, data, entry, features)
+            result = self.message(self.remote(config, "send", {**data, "conversationId": entry}), entry,
+                                  defaults=data if rich else None)
             if result["direction"] != "outgoing":
                 unavailable("The messaging adapter did not acknowledge the outgoing message.")
             return result
-        except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, URLError):
+        except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, RecursionError, URLError):
             unavailable("The messaging adapter is unavailable.")
+
+    def send_onebot(self, config, data, entry, features):
+        if not re.fullmatch(r"(?:group|direct)-[0-9]{1,30}", entry):
+            fail("invalid_request", "OneBot requires a numeric user or group ID.")
+        kind, remote_id = entry.split("-", 1)
+        group = kind == "group"
+        text = data.get("text", "")
+        message = text
+        if features["media"] or features["replyTo"] or features["mentionId"]:
+            message = []
+            if features["replyTo"]:
+                if not re.fullmatch(r"-?[0-9]{1,30}", data["replyTo"]):
+                    fail("invalid_request", "Invalid OneBot reply ID.")
+                message.append({"type": "reply", "data": {"id": data["replyTo"]}})
+            if features["mentionId"]:
+                if not re.fullmatch(r"(?:[0-9]{1,30}|all)", data["mentionId"]):
+                    fail("invalid_request", "Invalid OneBot mention ID.")
+                message.append({"type": "at", "data": {"qq": data["mentionId"]}})
+            if text:
+                message.append({"type": "text", "data": {"text": text}})
+            if features["media"]:
+                with self.daemon.lock:
+                    _folder, _item, image = self.daemon.image_media(data["mediaId"], data.get("mediaRevision"))
+                message.append({"type": "image", "data": {"file": "base64://" + base64.b64encode(image).decode("ascii")}})
+        request = {"group_id" if group else "user_id": int(remote_id), "message": message}
+        if isinstance(message, str):
+            request["auto_escape"] = True
+        with self.onebot(config) as bot:
+            response = bot.call("send_group_msg" if group else "send_private_msg", request)
+        result = {"id": new_id(), "conversationId": entry, "direction": "outgoing", "text": text or "[media]",
+                  "sentAt": stamp(), "kind": "media" if features["media"] else "text"}
+        if features["media"]:
+            result["mediaId"] = data["mediaId"]
+        if isinstance(response, dict) and (receipt := self.remote_id(response.get("message_id"))) is not None:
+            result.update(receipt=receipt, remoteMessageId=receipt)
+        with self.lock:
+            saved = json_file(self.state_file, {})
+            saved[entry] = [*saved.get(entry, [])[-99:], result]
+            with contextlib.suppress(OSError):
+                atomic_write(self.state_file, encode_json(saved))
+        return result
 
 
 def journal_entry(source, line, token):
@@ -1582,7 +2182,10 @@ class Handler(BaseHTTPRequestHandler):
             if len(raw) != length:
                 fail("invalid_request", "The request body was incomplete.")
             body = decode_body(raw, self.headers.get("Content-Type", ""))
-            response = daemon.route(self.command, self.path, auth, body)
+            keys = self.headers.get_all("Idempotency-Key") or []
+            if len(keys) > 1:
+                fail("invalid_request", "An idempotency header was repeated.")
+            response = daemon.route(self.command, self.path, auth, body, keys[0] if keys else None)
         except Exception as error:
             self.close_connection = True
             response = error_response(error)
@@ -1645,7 +2248,11 @@ def serve_aiohttp(web, daemon, port):
             auth = request.headers.get("Authorization")
             daemon.authorized(auth)
             data = decode_body(await request.read(), request.headers.get("Content-Type", ""))
-            response = await asyncio.to_thread(daemon.route, request.method, request.raw_path, auth, data)
+            keys = request.headers.getall("Idempotency-Key", [])
+            if len(keys) > 1:
+                fail("invalid_request", "An idempotency header was repeated.")
+            response = await asyncio.to_thread(daemon.route, request.method, request.raw_path, auth, data,
+                                               keys[0] if keys else None)
         except web.HTTPRequestEntityTooLarge:
             response = error_response(ApiError("payload_too_large", "The request body is too large."))
         except Exception as error:

@@ -61,8 +61,11 @@ Instead of opening public web admin ports or juggling separate SSH terminals, lo
   - `panel-only` — **Zero host installation required**: use resilient SSH forwarding solely to embed or open localhost-bound Web UIs (`Grafana`, `Portainer`, `noVNC`, `Agent Console`).
 - **Least-Privilege Security Architecture**:
   - Host daemon runs under a dedicated unprivileged `canto-ops` user (`NoNewPrivileges=yes`, `ProtectSystem=strict`, `127.0.0.1` bind only) with Python 3.10+ stdlib fallback (zero mandatory pip dependencies).
-  - User-defined client guardrails (`forbidden-substring`, `regex-block`, `max-length`, `require-approval`) and optional IANA timezone reminders — zero hardcoded opinions.
-  - Sandboxed per-panel `WebContentsView` partitions with zero desktop IPC exposure.
+  - User-defined client guardrails (`forbidden-substring`, `regex-block`, `max-length`, `require-approval`) and optional IANA timezone reminders with live countdowns — zero hardcoded opinions.
+  - Hardened per-panel `WebContentsView` sandboxes with direct loopback proxy bypass (`mode: 'direct'`), startup deduplication, `Ctrl+K` overlay suspension, and zero desktop IPC exposure.
+- **Rich Messaging Bridge & Action Deck (`v1.2.0`)**:
+  - Upgraded `/v1/extensions` negotiation with rich direct/group messaging (custom target IDs, media/sticker picker from native or read-only `list` manifests, reply/mention/proactive options, delivery receipts, idempotency keys, live guardrail preflight, and multi-bubble natural cadence).
+  - **Host Action Deck (`shortcuts`)**: declare allowlisted parameterized commands in `/etc/canto-ops/config.yaml` (strict JSON stdin + fixed argv, optional approval nonces, cooldowns, bounded output) paired with a built-in **Spark & Play Toolbox** (fortune, topic sparks, decision spinner, dice), live telemetry sparklines, and opt-in Web Audio tactile feedback.
 
 ---
 

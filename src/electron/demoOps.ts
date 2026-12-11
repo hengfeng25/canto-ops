@@ -2,13 +2,31 @@ import { randomUUID } from 'node:crypto'
 import type { DemoHostState } from '../shared/demoFixtures'
 import type {
   ActionRequest, AgentConfig, BackupSummary, DocumentRecord, Job, MediaItem, MediaPatch, MediaUploadInput,
-  Message, PatchAgentConfigResult, PreparedAction, SendMessageInput,
+  Message, PatchAgentConfigResult, PreparedAction, SendMessageInput, ShortcutParams, ShortcutPrepared,
+  ShortcutRun, ShortcutSpec,
 } from '../shared/types'
 import type { ProfileStore } from './profileStore'
 import type { InvokeApi } from './ipc'
+import { isId } from './profileValidation'
 
-type Api = Pick<InvokeApi, 'host' | 'documents' | 'memory' | 'model' | 'media' | 'messaging'>
+type Api = Pick<InvokeApi, 'host' | 'documents' | 'memory' | 'model' | 'media' | 'messaging' | 'shortcuts'>
 const now = () => new Date().toISOString()
+
+interface DemoShortcutState {
+  approvals: Map<string, { prepared: ShortcutPrepared; params: string }>
+  runs: Map<string, { run: ShortcutRun; params: string }>
+}
+
+function shortcutParams(spec: ShortcutSpec, input: ShortcutParams = {}): string {
+  const definitions = spec.params ?? []
+  if (Object.entries(input).some(([key, value]) => {
+    const def = definitions.find(item => item.id === key)
+    return typeof value !== def?.type || (typeof value === 'string' && value.length > 4096)
+  }) || definitions.some(def => def.required && !Object.hasOwn(input, def.id))) {
+    throw new Error('Invalid shortcut parameters.')
+  }
+  return JSON.stringify(Object.entries(input).sort(([a], [b]) => a.localeCompare(b)))
+}
 export function required<T>(value: T | null | undefined, message = 'The requested item was not found.'): T {
   if (value === undefined || value === null) throw new Error(message)
   return value
@@ -20,6 +38,9 @@ export function sameRevision(current: string, submitted: string): void {
 export class DemoOps implements Api {
   private readonly approvals = new WeakMap<DemoHostState, Map<string, PreparedAction>>()
   private readonly cooldowns = new WeakMap<DemoHostState, Map<string, number>>()
+
+  private readonly shortcutStates = new WeakMap<DemoHostState, DemoShortcutState>()
+  private readonly sent = new WeakMap<DemoHostState, Map<string, { payload: string; message: Message }>>()
 
   constructor(private readonly profiles: ProfileStore) {}
 
@@ -145,18 +166,65 @@ export class DemoOps implements Api {
   }
 
   private send(id: string, input: SendMessageInput): Message {
-    const conversation = required(this.get(id).conversations.find(item => item.id === input.conversationId))
-    if (!input.text) throw new Error('A message must contain text.')
-    const message: Message = { id: randomUUID(), conversationId: input.conversationId, direction: 'outgoing', text: input.text, sentAt: now() }
+    const host = this.get(id)
+    const { idempotencyKey, ...body } = input
+    const payload = JSON.stringify(body)
+    const sent = this.sent.get(host) ?? new Map<string, { payload: string; message: Message }>()
+    const previous = idempotencyKey ? sent.get(idempotencyKey) : undefined
+    if (previous) {
+      if (previous.payload !== payload) throw new Error('idempotency_conflict: The key was used for a different message.')
+      return previous.message
+    }
+    if (!!input.conversationId === !!input.target) throw new Error('Select one message recipient.')
+    const conversationId = input.conversationId ?? (input.target!.kind + '-' + input.target!.id)
+    const text = input.text || (input.kind === 'media' ? '[media]' : '')
+    if (!text) throw new Error('A message must contain text.')
+    if (input.kind === 'media') {
+      const media = required(host.media.find(item => item.id === input.mediaId))
+      if (input.mediaRevision !== undefined) sameRevision(media.revision, input.mediaRevision)
+    }
+    let conversation = host.conversations.find(item => item.id === conversationId)
+    if (!conversation) {
+      conversation = { id: conversationId, label: conversationId, kind: input.target?.kind ?? 'direct', updatedAt: now(), messages: [] }
+      host.conversations.push(conversation)
+    }
+    const receipt = randomUUID()
+    const message: Message = { id: randomUUID(), conversationId, direction: 'outgoing', text, sentAt: now(),
+      kind: input.kind ?? 'text', mediaId: input.mediaId, receipt, remoteMessageId: receipt }
     conversation.messages.push(message)
     conversation.updatedAt = message.sentAt
+    if (idempotencyKey) {
+      sent.set(idempotencyKey, { payload, message })
+      this.sent.set(host, sent)
+    }
     return message
+  }
+
+  private shortcutState(host: DemoHostState): DemoShortcutState {
+    let state = this.shortcutStates.get(host)
+    if (!state) {
+      state = { approvals: new Map(), runs: new Map() }
+      this.shortcutStates.set(host, state)
+    }
+    return state
   }
 
   host: Api['host'] = {
     getHealth: async id => this.get(id).health,
     getCapabilities: async id => this.get(id).capabilities,
     getStatus: async id => this.get(id).status,
+    getExtensions: async id => {
+      const host = this.get(id)
+      const messaging = host.capabilities.modules.messaging.available
+      return {
+        apiVersion: 'v1',
+        messaging: { allowCustomTarget: messaging, supportsMedia: messaging,
+          supportedMediaKinds: messaging ? ['image', 'audio', 'video'] : [], supportsReply: messaging,
+          supportsMention: messaging, supportsProactive: messaging, supportsReceipts: messaging },
+        media: { writable: host.capabilities.modules.media.available, manifestFormat: 'canto' },
+        shortcuts: { available: host.shortcuts.length > 0, count: host.shortcuts.length },
+      }
+    },
     prepareAction: async (id, action) => this.prepare(id, action),
     commitAction: async (id, jobId, nonce) => this.commit(id, jobId, nonce),
     getJob: async (id, jobId) => this.job(id, jobId),
@@ -222,6 +290,58 @@ export class DemoOps implements Api {
       host.media = host.media.filter(item => item.id !== itemId)
       delete host.thumbnails[itemId]
     },
+  }
+
+  shortcuts: Api['shortcuts'] = {
+    list: async id => this.get(id).shortcuts.map(({ cooldownUntil, ...spec }) =>
+      Date.parse(cooldownUntil ?? '') > Date.now() ? { ...spec, cooldownUntil } : spec),
+    prepare: async (id, shortcutId, input = {}) => {
+      const host = this.get(id)
+      const spec = required(host.shortcuts.find(item => item.id === shortcutId))
+      const params = shortcutParams(spec, input.params)
+      const prepared = { shortcutId, runId: randomUUID(), ackNonce: randomUUID(),
+        expiresAt: new Date(Date.now() + 60000).toISOString() }
+      this.shortcutState(host).approvals.set(prepared.runId, { prepared, params })
+      return prepared
+    },
+    run: async (id, shortcutId, input = {}) => {
+      const host = this.get(id)
+      const spec = required(host.shortcuts.find(item => item.id === shortcutId))
+      const params = shortcutParams(spec, input.params)
+      const { approvals, runs } = this.shortcutState(host)
+      if (input.runId !== undefined && !isId(input.runId)) throw new Error('Invalid shortcut run ID.')
+      const approvedId = input.ackNonce === undefined ? undefined : [...approvals].find(([, entry]) =>
+        entry.prepared.ackNonce === input.ackNonce)?.[0]
+      const runId = input.runId ?? approvedId ?? randomUUID()
+      const approval = approvals.get(runId)
+      if (spec.requiresApproval || input.ackNonce !== undefined || approval) {
+        if (!approval || !input.ackNonce || approval.prepared.ackNonce !== input.ackNonce ||
+            approval.prepared.shortcutId !== shortcutId || approval.params !== params) throw new Error('Invalid shortcut approval.')
+        if (!runs.has(runId) && Date.parse(approval.prepared.expiresAt) <= Date.now()) throw new Error('The confirmation expired.')
+      }
+      const existing = runs.get(runId)
+      if (existing) {
+        if (existing.run.shortcutId !== shortcutId || existing.params !== params) throw new Error('The shortcut run ID is already in use.')
+        return existing.run
+      }
+      if (Date.parse(spec.cooldownUntil ?? '') > Date.now()) throw new Error('The shortcut cooldown is active.')
+      spec.cooldownUntil = new Date(Date.now() + spec.cooldownSeconds * 1000).toISOString()
+      const createdAt = now()
+      const record = { run: { id: runId, shortcutId, createdAt, updatedAt: createdAt, status: 'queued' } as ShortcutRun, params }
+      runs.set(runId, record)
+      const value = shortcutId === 'sample-host-summary'
+        ? 'Example host is online. Two sample services are running.'
+        : String(input.params?.label) + '\nSample workspace report is ready.'
+          + (input.params?.['include-media'] ? '\nSample media items: ' + host.media.length : '')
+      const timer = setTimeout(() => {
+        const finishedAt = now()
+        record.run = { id: runId, shortcutId, createdAt, updatedAt: finishedAt, finishedAt,
+          status: 'succeeded', output: { format: 'text', value } }
+      }, 50)
+      timer.unref()
+      return record.run
+    },
+    getRun: async (id, runId) => required(this.shortcutState(this.get(id)).runs.get(runId)?.run),
   }
 
   messaging: Api['messaging'] = {

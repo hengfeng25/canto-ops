@@ -947,7 +947,7 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({
                     {key}
                   </span>
                   <CantoSwitch
-                    checked={modules[key]}
+                    checked={modules[key] !== false}
                     onChange={(next) => setModules((m) => ({ ...m, [key]: next }))}
                     ariaLabel={key}
                   />

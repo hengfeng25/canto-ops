@@ -9,7 +9,7 @@ import { redactText } from './redaction'
 
 export const defaults: GlobalSettings = {
   language: 'en', theme: 'dark', autoStart: false, closeToTray: true,
-  notifyServiceDown: true, notifyReminders: true, notifyHighResource: true, backupDownloadDir: '',
+  notifyServiceDown: true, notifyReminders: true, notifyHighResource: true, backupDownloadDir: '', soundEffects: false,
 }
 
 function readJson(path: string): unknown {

@@ -9,5 +9,6 @@ export type InvokeApi = {
 
 export const events = {
   connection: 'canto:event.connection', backup: 'canto:event.backup', maximize: 'canto:event.maximize',
+  panelStatus: 'canto:event.panelStatus', commandShortcut: 'canto:event.commandShortcut',
   log: 'canto:event.log', startLogs: 'canto:logs.start', stopLogs: 'canto:logs.stop',
 } as const

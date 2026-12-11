@@ -5,14 +5,18 @@ import type {
   CantoApi,
   ConnectionState,
   GlobalSettings,
+  HostExtensions,
   HostProfile,
   Id,
   Job,
   LogEntry,
+  PanelStatus,
   PreparedAction,
   ProfileCreateInput,
   ProfilePatch,
   ServiceState,
+  ShortcutPrepared,
+  ShortcutRun,
 } from '@shared/types';
 
 function uid(prefix: string): string {
@@ -30,7 +34,11 @@ export function createBrowserDemoApi(): CantoApi {
   let settings: GlobalSettings = { ...demo.settings };
   const connListeners = new Set<(state: ConnectionState) => void>();
   const progressListeners = new Set<(progress: BackupProgress) => void>();
+  const panelStatusListeners = new Set<(status: PanelStatus) => void>();
+  const shortcutKeyListeners = new Set<() => void>();
   const preparedMap = new Map<Id, { profileId: Id; prepared: PreparedAction }>();
+  const preparedShortcuts = new Map<Id, { profileId: Id; prepared: ShortcutPrepared; params: Record<string, string | boolean> }>();
+  const shortcutRunsMap = new Map<Id, ShortcutRun>();
 
   function getHost(profileId: Id): DemoHostState {
     const key = (profileId in demo.hosts ? profileId : 'demo-agent-studio') as DemoProfileId;
@@ -203,6 +211,23 @@ export function createBrowserDemoApi(): CantoApi {
       },
       async getCapabilities(profileId) {
         return clone(getHost(profileId).capabilities);
+      },
+      async getExtensions(profileId): Promise<HostExtensions> {
+        const h = getHost(profileId);
+        return {
+          apiVersion: 'v1',
+          messaging: {
+            allowCustomTarget: true,
+            supportsMedia: h.media.length > 0,
+            supportedMediaKinds: ['image'],
+            supportsReply: true,
+            supportsMention: true,
+            supportsProactive: true,
+            supportsReceipts: true,
+          },
+          media: { writable: true, manifestFormat: 'canto' },
+          shortcuts: { available: h.shortcuts.length > 0, count: h.shortcuts.length },
+        };
       },
       async getStatus(profileId) {
         return clone(getHost(profileId).status);
@@ -407,18 +432,85 @@ export function createBrowserDemoApi(): CantoApi {
         return clone(getHost(profileId).conversations);
       },
       async send(profileId, input) {
-        const conv = getHost(profileId).conversations.find((c) => c.id === input.conversationId);
+        const h = getHost(profileId);
+        const cid = input.conversationId ?? (input.target ? `${input.target.kind}-${input.target.id}` : 'custom');
+        let conv = h.conversations.find((c) => c.id === cid);
+        if (!conv && input.target) {
+          conv = {
+            id: cid,
+            label: `${input.target.kind === 'group' ? 'Group' : 'Direct'} ${input.target.id}`,
+            kind: input.target.kind,
+            updatedAt: new Date().toISOString(),
+            messages: [],
+          };
+          h.conversations.unshift(conv);
+        }
         if (!conv) throw new Error('Conversation not found');
+        const msgId = String(Math.floor(100000 + Math.random() * 899999));
         const msg = {
           id: uid('msg'),
-          conversationId: input.conversationId,
+          conversationId: cid,
           direction: 'outgoing' as const,
-          text: input.text,
+          kind: input.kind ?? 'text',
+          mediaId: input.mediaId,
+          text: input.text || (input.mediaId ? `[media:${input.mediaId}]` : ''),
           sentAt: new Date().toISOString(),
+          receipt: `message_id=${msgId}`,
+          remoteMessageId: msgId,
         };
         conv.messages.push(msg);
         conv.updatedAt = msg.sentAt;
         return clone(msg);
+      },
+    },
+    shortcuts: {
+      async list(profileId) {
+        return clone(getHost(profileId).shortcuts);
+      },
+      async prepare(profileId, shortcutId, input) {
+        const sc = getHost(profileId).shortcuts.find((s) => s.id === shortcutId);
+        if (!sc) throw new Error('Shortcut not found');
+        const prepared: ShortcutPrepared = {
+          shortcutId,
+          runId: uid('srun'),
+          ackNonce: uid('snonce'),
+          expiresAt: new Date(Date.now() + 90_000).toISOString(),
+        };
+        preparedShortcuts.set(prepared.runId, { profileId, prepared, params: clone(input?.params ?? {}) });
+        return clone(prepared);
+      },
+      async run(profileId, shortcutId, input) {
+        const h = getHost(profileId);
+        const sc = h.shortcuts.find((s) => s.id === shortcutId);
+        if (!sc) throw new Error('Shortcut not found');
+        if (sc.requiresApproval) {
+          const rec = input?.runId ? preparedShortcuts.get(input.runId) : undefined;
+          if (!rec || rec.prepared.ackNonce !== input?.ackNonce) {
+            throw new Error('Invalid or expired shortcut confirmation.');
+          }
+          preparedShortcuts.delete(input!.runId!);
+        }
+        const now = new Date().toISOString();
+        const runId = input?.runId ?? uid('srun');
+        const run: ShortcutRun = {
+          id: runId,
+          shortcutId,
+          status: 'succeeded',
+          createdAt: now,
+          updatedAt: now,
+          finishedAt: now,
+          output: {
+            format: 'markdown',
+            value: `### ${sc.name}\n\nSimulated demo output with params:\n\`\`\`json\n${JSON.stringify(input?.params ?? {}, null, 2)}\n\`\`\``,
+          },
+        };
+        shortcutRunsMap.set(runId, run);
+        return clone(run);
+      },
+      async getRun(_profileId, runId) {
+        const run = shortcutRunsMap.get(runId);
+        if (!run) throw new Error('Shortcut run not found');
+        return clone(run);
       },
     },
     backups: {
@@ -482,6 +574,16 @@ export function createBrowserDemoApi(): CantoApi {
       async hide() {},
       async reload() {},
       async openExternal() {},
+      async closeExternal() {},
+      async suspend() {},
+      onStatus(cb) {
+        panelStatusListeners.add(cb);
+        return () => panelStatusListeners.delete(cb);
+      },
+      onCommandShortcut(cb) {
+        shortcutKeyListeners.add(cb);
+        return () => shortcutKeyListeners.delete(cb);
+      },
     },
     diagnostics: {
       async exportRedacted(profileId) {

@@ -36,7 +36,8 @@ Full schema: [`contract/host-config.schema.json`](../../contract/host-config.sch
 - **`documents[]`**: explicit allowlist of readable/writable workspace files (`markdown`, `yaml`, `json`, `text`).
 - **`memory`**: optional `rootDir` (path-traversal hardened) and `gitRepoDir` for commit history & diffs.
 - **`model`**: optional `configPath` and `providerPresets[]` (OpenAI, DeepSeek, Anthropic, Gemini, Ollama, etc.).
-- **`media` & `messaging`**: opt-in modules (`enabled: false` by default on `minimal-vps` and `docker-systemd`).
+- **`media` & `messaging`**: opt-in modules (`enabled: false` by default on `minimal-vps` and `docker-systemd`). `media` supports both native read/write (`manifestFormat: canto`) and read-only array manifests (`manifestFormat: list`, with optional container `mountPrefix`). `messaging` supports `onebot-ws` (with optional `tokenFile`), `webhook`, and `command` adapters with rich capabilities (`allowCustomTarget`, `supportsMedia`, `supportsReply`, `supportsMention`, `supportsProactive`).
+- **`shortcuts[]` (Action Deck)**: optional list of allowlisted parameterized commands (fixed argv + JSON stdin, optional approval nonces, cooldowns, and bounded Markdown/JSON/text output).
 - **`backups`**: archive directory + optional `createCommand`; downloads stream with SHA-256 verification.
 - **`logs[]`**: bounded `systemd` (`journalctl`), `docker`, or `file` log sources.
 - **`actions.allowHostShutdown`**: disabled (`false`) by default; only enable with an explicit safe shutdown script.

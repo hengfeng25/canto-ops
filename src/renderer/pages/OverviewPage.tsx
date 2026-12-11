@@ -1,13 +1,15 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Archive,
   ArrowUpRight,
   Bell,
   Clock,
   FileCode2,
+  MessageSquare,
   Monitor,
   RefreshCw,
   Server,
+  Sparkles,
   Terminal,
   Wifi,
 } from 'lucide-react';
@@ -17,12 +19,20 @@ import type {
   ConnectionState,
   HostProfile,
   HostStatus,
+  Reminder,
 } from '@shared/types';
 import { GlassCard } from '@renderer/components/GlassCard';
 import { RingGauge } from '@renderer/components/RingGauge';
+import { Sparkline } from '@renderer/components/Sparkline';
 import { AnimatedNumber, StatusPill } from '@renderer/components/UiPrimitives';
 import type { NavId } from '@renderer/components/Sidebar';
 import type { Lang } from '@renderer/lib/i18n';
+
+export interface TelemetryHistory {
+  cpu: number[];
+  mem: number[];
+  disk: number[];
+}
 
 interface OverviewPageProps {
   lang: Lang;
@@ -30,6 +40,7 @@ interface OverviewPageProps {
   connection: ConnectionState | null;
   status: HostStatus | null;
   capabilities: Capabilities | null;
+  telemetryHistory?: TelemetryHistory;
   onRefresh: () => void;
   onReconnect: () => void;
   onNavigate: (nav: NavId) => void;
@@ -55,17 +66,65 @@ function fmtUptime(sec: number, zh: boolean): string {
   return `${d > 0 ? `${d}d ` : ''}${h}h ${m}m`;
 }
 
+function computeReminderCountdown(reminder: Reminder, nowMs: number, zh: boolean): string | null {
+  if (!reminder.enabled || !/^\d{2}:\d{2}$/.test(reminder.timeHHMM)) return null;
+  try {
+    const [targetH, targetM] = reminder.timeHHMM.split(':').map(Number);
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: reminder.timezone,
+      hour12: false,
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).formatToParts(new Date(nowMs));
+    const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+    const weekdayMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    const curDow = weekdayMap[map.weekday] ?? 0;
+    const curH = Number(map.hour) % 24;
+    const curM = Number(map.minute);
+    const curTotal = curH * 60 + curM;
+    const targetTotal = targetH * 60 + targetM;
+    const days = reminder.daysOfWeek.length > 0 ? reminder.daysOfWeek : [0, 1, 2, 3, 4, 5, 6];
+
+    let bestDiff = Infinity;
+    for (let offset = 0; offset <= 7; offset++) {
+      const dow = (curDow + offset) % 7;
+      if (!days.includes(dow as Reminder['daysOfWeek'][number])) continue;
+      const diff = offset * 1440 + (targetTotal - curTotal);
+      if (diff > 0 && diff < bestDiff) {
+        bestDiff = diff;
+        break;
+      }
+    }
+    if (!Number.isFinite(bestDiff)) return null;
+    const h = Math.floor(bestDiff / 60);
+    const m = bestDiff % 60;
+    if (zh) return h > 0 ? `还有 ${h}h ${m}m` : `还有 ${m} 分钟`;
+    return h > 0 ? `in ${h}h ${m}m` : `in ${m}m`;
+  } catch {
+    return null;
+  }
+}
+
 export const OverviewPage: React.FC<OverviewPageProps> = ({
   lang,
   profile,
   connection,
   status,
   capabilities,
+  telemetryHistory,
   onRefresh,
   onReconnect,
   onNavigate,
 }) => {
   const zh = lang === 'zh-CN';
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
   const res = status?.resources;
   const memPct = res && res.memoryTotalBytes > 0 ? (res.memoryUsedBytes / res.memoryTotalBytes) * 100 : 0;
   const diskPct = res && res.diskTotalBytes > 0 ? (res.diskUsedBytes / res.diskTotalBytes) * 100 : 0;
@@ -80,10 +139,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>;
     enabled: boolean;
   }[] = [
+    { nav: 'messaging', label: zh ? '消息桥接' : 'Messaging', icon: MessageSquare, enabled: profile.modules.messaging },
+    { nav: 'shortcuts', label: zh ? '趣味指令台' : 'Action Deck', icon: Sparkles, enabled: profile.modules.shortcuts !== false },
+    { nav: 'panels', label: zh ? '内嵌面板' : 'Web Panels', icon: Monitor, enabled: profile.modules.panels },
     { nav: 'documents', label: zh ? '文档与护栏' : 'Documents', icon: FileCode2, enabled: profile.modules.documents },
     { nav: 'logs', label: zh ? '实时日志' : 'Live Logs', icon: Terminal, enabled: profile.modules.logs },
     { nav: 'backups', label: zh ? '快照备份' : 'Backups', icon: Archive, enabled: profile.modules.backups },
-    { nav: 'panels', label: zh ? '内嵌面板' : 'Web Panels', icon: Monitor, enabled: profile.modules.panels },
   ];
   const quickJumps = allQuickJumps.filter((x) => x.enabled);
 
@@ -133,24 +194,51 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
           {profile.ops.enabled && res ? (
             <div className="grid grid-cols-3 gap-4 py-1">
-              <RingGauge
-                percent={cpuPct}
-                label="CPU"
-                subText={zh ? '实时负载' : 'Live Load'}
-                tone={cpuPct > 85 ? 'coral' : 'periwinkle'}
-              />
-              <RingGauge
-                percent={memPct}
-                label={zh ? '内存' : 'Memory'}
-                subText={`${fmtBytes(res.memoryUsedBytes)} / ${fmtBytes(res.memoryTotalBytes)}`}
-                tone={memPct > 85 ? 'coral' : 'gold'}
-              />
-              <RingGauge
-                percent={diskPct}
-                label={zh ? '磁盘' : 'Disk'}
-                subText={`${fmtBytes(res.diskUsedBytes)} / ${fmtBytes(res.diskTotalBytes)}`}
-                tone={diskPct > 85 ? 'coral' : 'emerald'}
-              />
+              <div className="flex flex-col items-center gap-2">
+                <RingGauge
+                  percent={cpuPct}
+                  label="CPU"
+                  subText={zh ? '实时负载' : 'Live Load'}
+                  tone={cpuPct > 85 ? 'coral' : 'periwinkle'}
+                />
+                {telemetryHistory && telemetryHistory.cpu.length > 0 && (
+                  <Sparkline
+                    values={telemetryHistory.cpu}
+                    stroke={cpuPct > 85 ? 'var(--accent-coral)' : 'var(--accent-periwinkle)'}
+                    label="CPU trend"
+                  />
+                )}
+              </div>
+              <div className="flex flex-col items-center gap-2">
+                <RingGauge
+                  percent={memPct}
+                  label={zh ? '内存' : 'Memory'}
+                  subText={`${fmtBytes(res.memoryUsedBytes)} / ${fmtBytes(res.memoryTotalBytes)}`}
+                  tone={memPct > 85 ? 'coral' : 'gold'}
+                />
+                {telemetryHistory && telemetryHistory.mem.length > 0 && (
+                  <Sparkline
+                    values={telemetryHistory.mem}
+                    stroke={memPct > 85 ? 'var(--accent-coral)' : 'var(--accent-gold)'}
+                    label="Memory trend"
+                  />
+                )}
+              </div>
+              <div className="flex flex-col items-center gap-2">
+                <RingGauge
+                  percent={diskPct}
+                  label={zh ? '磁盘' : 'Disk'}
+                  subText={`${fmtBytes(res.diskUsedBytes)} / ${fmtBytes(res.diskTotalBytes)}`}
+                  tone={diskPct > 85 ? 'coral' : 'emerald'}
+                />
+                {telemetryHistory && telemetryHistory.disk.length > 0 && (
+                  <Sparkline
+                    values={telemetryHistory.disk}
+                    stroke={diskPct > 85 ? 'var(--accent-coral)' : 'var(--accent-emerald)'}
+                    label="Disk trend"
+                  />
+                )}
+              </div>
             </div>
           ) : (
             <div className="flex flex-col items-start justify-center gap-3 py-6 text-xs" style={{ color: 'var(--text-secondary)' }}>
@@ -207,7 +295,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             <span className="font-mono-ui opacity-80">:{profile.ops.remotePort ?? 18090}</span>
           </div>
 
-          {/* Hairline Telemetry Rows (Zero Double Card Nesting) */}
+          {/* Hairline Telemetry Rows */}
           <div className="mt-3 flex-1 divide-y text-xs" style={{ borderColor: 'var(--border-hairline)' }}>
             <div className="flex items-center justify-between py-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
               <span className="flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
@@ -248,7 +336,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </GlassCard>
       </div>
 
-      {/* Row 2: Asymmetric 7 + 5 Bento Grid (Hairline Services List + Hardware LED Capability Matrix) */}
+      {/* Row 2: Asymmetric 7 + 5 Bento Grid */}
       <div className="grid gap-4 lg:grid-cols-12">
         <GlassCard
           className="lg:col-span-7"
@@ -346,7 +434,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </GlassCard>
       </div>
 
-      {/* Row 3: Quick Action Bar + Optional Schedule Reminders */}
+      {/* Row 3: Quick Action Bar + Live Reminder Countdown */}
       <div className="grid gap-4 lg:grid-cols-12">
         {quickJumps.length > 0 && (
           <GlassCard className={profile.reminders.length > 0 ? 'lg:col-span-7' : 'lg:col-span-12'} delay={0.18}>
@@ -377,26 +465,31 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         {profile.reminders.length > 0 && (
           <GlassCard className="lg:col-span-5" delay={0.2}>
             <div className="divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
-              {profile.reminders.map((r) => (
-                <div
-                  key={r.id}
-                  onClick={() => onNavigate('settings')}
-                  className="canto-row flex cursor-pointer items-center justify-between gap-3 rounded-lg px-1.5 py-1.5 text-xs"
-                  style={{ borderColor: 'var(--border-hairline)' }}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Bell className="h-3.5 w-3.5 shrink-0" style={{ color: r.enabled ? 'var(--accent-gold)' : 'var(--text-muted)' }} />
-                    <div className="min-w-0">
-                      <div className="truncate font-medium">{r.label}</div>
-                      <div className="truncate text-[10.5px] opacity-60">{r.message}</div>
+              {profile.reminders.map((r) => {
+                const countdown = computeReminderCountdown(r, nowMs, zh);
+                return (
+                  <div
+                    key={r.id}
+                    onClick={() => onNavigate('settings')}
+                    className="canto-row flex cursor-pointer items-center justify-between gap-3 rounded-lg px-1.5 py-1.5 text-xs"
+                    style={{ borderColor: 'var(--border-hairline)' }}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Bell className="h-3.5 w-3.5 shrink-0" style={{ color: r.enabled ? 'var(--accent-gold)' : 'var(--text-muted)' }} />
+                      <div className="min-w-0">
+                        <div className="truncate font-medium">{r.label}</div>
+                        <div className="truncate text-[10.5px] opacity-60">{r.message}</div>
+                      </div>
+                    </div>
+                    <div className="font-mono-ui shrink-0 text-right text-[11px]">
+                      <div style={{ color: 'var(--accent-gold)' }}>{r.timeHHMM}</div>
+                      <div className="text-[9.5px] opacity-70" style={{ color: countdown ? 'var(--accent-emerald)' : 'var(--text-muted)' }}>
+                        {countdown ?? r.timezone}
+                      </div>
                     </div>
                   </div>
-                  <div className="font-mono-ui shrink-0 text-right text-[11px]">
-                    <div style={{ color: 'var(--accent-gold)' }}>{r.timeHHMM}</div>
-                    <div className="text-[9.5px] opacity-55">{r.timezone}</div>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </GlassCard>
         )}

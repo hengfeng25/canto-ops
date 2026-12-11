@@ -95,7 +95,8 @@ async function start(): Promise<void> {
     })
     return result.response === 1
   })
-  const panels = new PanelManager(profiles, ssh, () => window)
+  const panels = new PanelManager(profiles, ssh, () => window,
+    status => broadcast(events.panelStatus, status), () => broadcast(events.commandShortcut))
   const stopLogs = (profileId?: string) => {
     for (const [id, subscription] of subscriptions) if (profileId === undefined || subscription.profileId === profileId) {
       subscription.stop()
@@ -104,7 +105,7 @@ async function start(): Promise<void> {
   }
   const disconnect = (id: string) => {
     stopLogs(id)
-    if (profiles.getActiveId() === id) panels.hide()
+    panels.closeProfile(id)
     return ssh.disconnect(id)
   }
   const activate = (id: string) => {
@@ -140,8 +141,10 @@ async function start(): Promise<void> {
   sender.on('will-redirect', (event, target) => { if (!renderLocation(target)) event.preventDefault() })
   sender.on('did-start-navigation', (_event, _target, inPlace, mainFrame) => { if (mainFrame && !inPlace) { stopLogs(); panels.hide() } })
   sender.on('render-process-gone', () => { stopLogs(); panels.hide() })
-  window.on('hide', () => panels.hide())
-  window.on('minimize', () => panels.hide())
+  window.on('hide', () => panels.suspendWindow(true))
+  window.on('minimize', () => panels.suspendWindow(true))
+  window.on('show', () => panels.suspendWindow(false))
+  window.on('restore', () => panels.suspendWindow(false))
   window.on('maximize', () => broadcast(events.maximize, true))
   window.on('unmaximize', () => broadcast(events.maximize, false))
   window.on('close', event => {
@@ -208,10 +211,13 @@ async function start(): Promise<void> {
         if (!isObject(patch)) throw new Error('Invalid profile changes.')
         const before = profiles.require(id)
         const after = profiles.update(id, patch)
+        panels.closeProfileExternal(id)
         if (JSON.stringify(before.routes) !== JSON.stringify(after.routes) || JSON.stringify(before.ops) !== JSON.stringify(after.ops)) {
           disconnect(id)
           if (profiles.getActiveId() === id) activate(id)
-        } else if (profiles.getActiveId() === id && JSON.stringify(before.panels) !== JSON.stringify(after.panels)) panels.hide()
+        } else if (before.modules.panels !== after.modules.panels || JSON.stringify(before.panels) !== JSON.stringify(after.panels)) {
+          panels.closeProfile(id)
+        }
         return after
       },
       remove: async id => {
@@ -243,11 +249,11 @@ async function start(): Promise<void> {
     },
     connection: {
       get: async id => ssh.get(id), diagnose: id => ssh.diagnose(id),
-      reconnect: id => { if (profiles.getActiveId() === id) panels.hide(); return ssh.reconnect(id) },
+      reconnect: id => { panels.closeProfile(id); return ssh.reconnect(id) },
       disconnect: async id => disconnect(id),
     },
     host: ops.host, documents: ops.documents, memory: ops.memory, model: ops.model,
-    media: ops.media, messaging: ops.messaging, logs: {},
+    media: ops.media, messaging: ops.messaging, shortcuts: ops.shortcuts, logs: {},
     backups: {
       list: id => ops.listBackups(id), create: id => ops.prepareBackup(id), download: (id, backup) => ops.download(id, backup),
       openFolder: async () => {
@@ -262,6 +268,8 @@ async function start(): Promise<void> {
       list: async id => panels.list(id), show: (id, panel, bounds) => panels.show(id, panel, bounds),
       hide: async () => panels.hide(), reload: (id, panel) => panels.reload(id, panel),
       openExternal: (id, panel) => panels.openExternal(id, panel),
+      closeExternal: async (id, panel) => panels.closeExternal(id, panel),
+      suspend: async suspended => panels.suspend(suspended),
     },
     diagnostics: {
       exportRedacted: async id => {
@@ -335,7 +343,7 @@ async function start(): Promise<void> {
     quitting = true
     stopLogs()
     stopReminders()
-    panels.hide()
+    panels.dispose()
     ssh.dispose()
     tray?.destroy()
     tray = undefined

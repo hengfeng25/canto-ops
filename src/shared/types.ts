@@ -71,6 +71,7 @@ export interface ProfileModules {
   logs: boolean
   backups: boolean
   panels: boolean
+  shortcuts?: boolean
 }
 
 interface RemotePanelBase {
@@ -187,15 +188,24 @@ type EnabledSection<T> = ({ enabled: true } & T) | ({ enabled: false } & Partial
 
 export type MemoryConfig = EnabledSection<{ rootDir: string; gitRepoDir?: string }>
 export type ModelConfig = EnabledSection<{ configPath: string; providerPresets: ProviderPreset[] }>
-export type MediaConfig = EnabledSection<{ dir: string; indexFile?: string }>
+export type MediaManifestFormat = 'canto' | 'list'
+export type MediaConfig = EnabledSection<{ dir: string; indexFile?: string; manifestFormat?: MediaManifestFormat; mountPrefix?: string }>
 export type BackupsConfig = EnabledSection<{ dir: string; createCommand?: string }>
 
 export type MessagingAdapter = 'none' | 'onebot-ws' | 'webhook' | 'command'
 
-export type MessagingConfig =
+export type MessagingConfig = (
   | { enabled: false; adapter: 'none'; endpoint?: never; command?: never }
-  | (EnabledSection<{ endpoint: string }> & { adapter: 'onebot-ws' | 'webhook'; command?: never })
+  | (EnabledSection<{ endpoint: string }> & { adapter: 'onebot-ws'; tokenFile?: string; command?: never })
+  | (EnabledSection<{ endpoint: string }> & { adapter: 'webhook'; command?: never })
   | (EnabledSection<{ command: string }> & { adapter: 'command'; endpoint?: never })
+) & {
+  allowCustomTarget?: boolean
+  supportsMedia?: boolean
+  supportsReply?: boolean
+  supportsMention?: boolean
+  supportsProactive?: boolean
+}
 
 export type LogProvider = 'systemd' | 'docker' | 'file'
 
@@ -223,6 +233,7 @@ export interface HostConfig {
   backups?: BackupsConfig
   logs?: LogSourceConfig[]
   actions?: ActionsConfig
+  shortcuts?: ShortcutConfig[]
 }
 
 // Daemon API payloads (openapi.yaml). IDs and revisions are opaque to consumers.
@@ -234,6 +245,7 @@ export type ApiErrorCode =
   | 'not_found'
   | 'capability_unavailable'
   | 'revision_conflict'
+  | 'idempotency_conflict'
   | 'cooldown_active'
   | 'approval_expired'
   | 'invalid_approval'
@@ -457,6 +469,10 @@ export interface Message {
   direction: 'incoming' | 'outgoing'
   text: string
   sentAt: Timestamp
+  kind?: 'text' | 'media'
+  mediaId?: Id
+  receipt?: string
+  remoteMessageId?: string
 }
 
 export interface Conversation {
@@ -468,9 +484,84 @@ export interface Conversation {
 }
 
 export interface SendMessageInput {
-  conversationId: Id
-  text: string
+  conversationId?: Id
+  target?: { kind: 'direct' | 'group'; id: string }
+  kind?: 'text' | 'media'
+  text?: string
+  mediaId?: Id
+  mediaRevision?: Revision
+  replyTo?: string
+  mentionId?: string
+  proactive?: boolean
+  idempotencyKey?: string
 }
+
+export interface HostExtensions {
+  apiVersion: 'v1'
+  messaging: {
+    allowCustomTarget: boolean
+    supportsMedia: boolean
+    supportedMediaKinds: MediaKind[]
+    supportsReply: boolean
+    supportsMention: boolean
+    supportsProactive: boolean
+    supportsReceipts: boolean
+  }
+  media: { writable: boolean; manifestFormat: MediaManifestFormat }
+  shortcuts: { available: boolean; count: number }
+}
+
+export interface ShortcutParamDef {
+  id: Id
+  label: string
+  type: 'string' | 'boolean'
+  required?: boolean
+}
+
+export type ShortcutParams = Record<string, string | boolean>
+
+export interface ShortcutSpec {
+  id: Id
+  name: string
+  description?: string
+  category?: string
+  icon?: string
+  requiresApproval: boolean
+  cooldownSeconds: number
+  params?: ShortcutParamDef[]
+  cooldownUntil?: Timestamp
+}
+
+export interface ShortcutConfig extends Omit<ShortcutSpec, 'cooldownUntil' | 'cooldownSeconds'> {
+  command: string | string[]
+  timeoutSeconds?: number
+  cooldownSeconds?: number
+}
+
+export interface ShortcutPrepareInput { params?: ShortcutParams }
+export interface ShortcutRunInput extends ShortcutPrepareInput { runId?: Id; ackNonce?: string }
+
+export interface ShortcutPrepared {
+  shortcutId: Id
+  runId: Id
+  ackNonce: string
+  expiresAt: Timestamp
+}
+
+export interface ShortcutOutput { format: 'text' | 'markdown' | 'json'; value: string }
+
+interface ShortcutRunBase {
+  id: Id
+  shortcutId: Id
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+export type ShortcutRun = ShortcutRunBase & (
+  | { status: 'queued' | 'running'; finishedAt?: never; output?: never; error?: never }
+  | { status: 'succeeded'; finishedAt: Timestamp; output: ShortcutOutput; error?: never }
+  | { status: 'failed'; finishedAt: Timestamp; error: ApiError; output?: never }
+)
 
 export interface BackupSummary {
   id: Id
@@ -506,6 +597,7 @@ export interface GlobalSettings {
   notifyHighResource: boolean
   /** Empty uses the platform download directory. */
   backupDownloadDir: string
+  soundEffects?: boolean
 }
 
 export type ProfileCreateInput = Omit<HostProfile, 'schemaVersion' | 'id' | 'isDemo'>
@@ -569,6 +661,18 @@ export interface PanelBounds {
   height: number
 }
 
+export type PanelState = 'idle' | 'opening' | 'ready' | 'suspended' | 'blocked' | 'error'
+
+export interface PanelStatus {
+  profileId: Id
+  panelId: Id
+  attemptId: string
+  state: PanelState
+  url?: string
+  message?: string
+  blockedUrl?: string
+}
+
 export interface CantoApi {
   profiles: {
     list(): Promise<HostProfile[]>
@@ -599,6 +703,7 @@ export interface CantoApi {
   host: {
     getHealth(profileId: Id): Promise<Health>
     getCapabilities(profileId: Id): Promise<Capabilities>
+    getExtensions(profileId: Id): Promise<HostExtensions>
     getStatus(profileId: Id): Promise<HostStatus>
     prepareAction(profileId: Id, req: ActionRequest): Promise<PreparedAction>
     commitAction(profileId: Id, jobId: Id, ackNonce: string): Promise<Job>
@@ -634,6 +739,12 @@ export interface CantoApi {
     conversations(profileId: Id): Promise<Conversation[]>
     send(profileId: Id, input: SendMessageInput): Promise<Message>
   }
+  shortcuts: {
+    list(profileId: Id): Promise<ShortcutSpec[]>
+    prepare(profileId: Id, shortcutId: Id, input?: ShortcutPrepareInput): Promise<ShortcutPrepared>
+    run(profileId: Id, shortcutId: Id, input?: ShortcutRunInput): Promise<ShortcutRun>
+    getRun(profileId: Id, runId: Id): Promise<ShortcutRun>
+  }
   backups: {
     list(profileId: Id): Promise<BackupSummary[]>
     create(profileId: Id): Promise<PreparedAction>
@@ -650,6 +761,10 @@ export interface CantoApi {
     hide(): Promise<void>
     reload(profileId: Id, panelId: Id): Promise<void>
     openExternal(profileId: Id, panelId: Id): Promise<void>
+    closeExternal(profileId: Id, panelId: Id): Promise<void>
+    suspend(suspended: boolean): Promise<void>
+    onStatus(cb: (status: PanelStatus) => void): Unsubscribe
+    onCommandShortcut(cb: () => void): Unsubscribe
   }
   diagnostics: {
     exportRedacted(profileId: Id): Promise<string>

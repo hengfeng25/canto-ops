@@ -23,6 +23,7 @@ import type {
   ModelState,
   ProfileModules,
   ServiceStatus,
+  ShortcutSpec,
   SshRoute,
 } from './types'
 
@@ -48,6 +49,7 @@ export interface DemoHostState {
   media: MediaItem[]
   thumbnails: Partial<Record<Id, MediaThumbnail>>
   conversations: Conversation[]
+  shortcuts: ShortcutSpec[]
   backups: BackupSummary[]
   backupArchivesBase64: Partial<Record<Id, string>>
   logs: LogEntry[]
@@ -156,6 +158,7 @@ function buildHost(
     media: [],
     thumbnails: {},
     conversations: [],
+    shortcuts: [],
     backups: [{
       id: backupId,
       filename: hostname + '-demo.tar.gz',
@@ -191,6 +194,10 @@ function createMinimal() {
     cpuPercent: 12, memoryUsedBytes: 640 * MIB, memoryTotalBytes: 2048 * MIB,
     diskUsedBytes: 3072 * MIB, diskTotalBytes: 20480 * MIB,
   })
+  host.shortcuts = [{
+    id: 'sample-host-summary', name: 'Sample host summary', description: 'Show synthetic uptime and service status.',
+    category: 'Diagnostics', icon: 'activity', requiresApproval: false, cooldownSeconds: 3,
+  }]
   host.logs = [
     { id: 'log-vps-1', sourceId: 'example-web', timestamp: EARLIER, level: 'info', message: 'Example web service is ready.' },
     { id: 'log-vps-2', sourceId: 'example-timer', timestamp: SAMPLE_AT, level: 'info', message: 'Scheduled example task completed.' },
@@ -322,6 +329,12 @@ function createStudio() {
     cpuPercent: 24, memoryUsedBytes: 6144 * MIB, memoryTotalBytes: 16384 * MIB,
     diskUsedBytes: 24576 * MIB, diskTotalBytes: 102400 * MIB,
   })
+  host.shortcuts = [{
+    id: 'sample-workspace-report', name: 'Sample workspace report', description: 'Create a simulated workspace report.',
+    category: 'Workspace', icon: 'clipboard-list', requiresApproval: true, cooldownSeconds: 5,
+    params: [{ id: 'label', label: 'Report label', type: 'string', required: true },
+      { id: 'include-media', label: 'Include media count', type: 'boolean' }],
+  }]
   host.documents = [
     studioDocument('persona', 'persona.md', '# Atlas\n\nAtlas organizes the sample workspace and records handoff notes.\n'),
     studioDocument('guidelines', 'guidelines.md', '# Guidelines\n\nKeep summaries short. Ask for approval before changing service state.\n'),

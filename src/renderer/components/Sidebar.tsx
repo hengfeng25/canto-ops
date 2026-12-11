@@ -13,11 +13,13 @@ import {
   PlusCircle,
   Server,
   Settings,
+  Sparkles,
   Terminal,
 } from 'lucide-react';
 import clsx from 'clsx';
 import type { Capabilities, CapabilityKey, ConnectionState, HostProfile, ProfileModules } from '@shared/types';
 import { t, type I18nKey, type Lang } from '@renderer/lib/i18n';
+import { playUiSound } from '@renderer/lib/sound';
 
 export type NavId =
   | 'overview'
@@ -27,6 +29,7 @@ export type NavId =
   | 'model'
   | 'media'
   | 'messaging'
+  | 'shortcuts'
   | 'logs'
   | 'backups'
   | 'panels'
@@ -49,6 +52,7 @@ const CORE_NAV: NavSpec[] = [
   { id: 'model', labelKey: 'navModel', icon: Cpu, moduleKey: 'model', capKey: 'model' },
   { id: 'media', labelKey: 'navMedia', icon: ImageIcon, moduleKey: 'media', capKey: 'media' },
   { id: 'messaging', labelKey: 'navMessaging', icon: MessageSquare, moduleKey: 'messaging', capKey: 'messaging' },
+  { id: 'shortcuts', labelKey: 'navShortcuts', icon: Sparkles, moduleKey: 'shortcuts' },
   { id: 'logs', labelKey: 'navLogs', icon: Terminal, moduleKey: 'logs', capKey: 'logs' },
   { id: 'backups', labelKey: 'navBackups', icon: Archive, moduleKey: 'backups', capKey: 'backups' },
   { id: 'panels', labelKey: 'navPanels', icon: Monitor, moduleKey: 'panels' },
@@ -75,6 +79,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const visibleItems = CORE_NAV.filter((spec) => {
     if (!spec.moduleKey) return true;
+    if (spec.id === 'shortcuts') return profile.modules.shortcuts !== false;
     if (!profile.modules[spec.moduleKey]) return false;
     if (spec.id === 'panels') return true;
     if (!profile.ops.enabled) return false;
@@ -153,7 +158,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <motion.button
                 key={item.id}
                 type="button"
-                onClick={() => onSelect(item.id)}
+                onClick={() => {
+                  playUiSound('tick');
+                  onSelect(item.id);
+                }}
                 onMouseEnter={() => setHovered(item.id)}
                 whileTap={{ scale: 0.975 }}
                 className="group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium outline-none cursor-pointer"

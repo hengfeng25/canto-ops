@@ -12,6 +12,7 @@ import type {
 import { getApi } from '@renderer/lib/api';
 import { GlassCard } from '@renderer/components/GlassCard';
 import { CantoSwitch } from '@renderer/components/UiPrimitives';
+import { playUiSound } from '@renderer/lib/sound';
 import type { Lang } from '@renderer/lib/i18n';
 
 interface ProfileSettingsPageProps {
@@ -38,7 +39,10 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
   const zh = lang === 'zh-CN';
   const [name, setName] = useState(profile.name);
   const [desc, setDesc] = useState(profile.description ?? '');
-  const [modules, setModules] = useState<ProfileModules>({ ...profile.modules });
+  const [modules, setModules] = useState<ProfileModules>({
+    shortcuts: true,
+    ...profile.modules,
+  });
   const [panels, setPanels] = useState<RemotePanel[]>([...profile.panels]);
   const [reminders, setReminders] = useState<Reminder[]>([...profile.reminders]);
   const [newPanelName, setNewPanelName] = useState('');
@@ -176,7 +180,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                 {k}
               </span>
               <CantoSwitch
-                checked={modules[k]}
+                checked={modules[k] !== false}
                 onChange={(next) => setModules((m) => ({ ...m, [k]: next }))}
                 ariaLabel={k}
               />
@@ -308,6 +312,7 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                 ['notifyServiceDown', zh ? '受管服务异常时弹出桌面通知' : 'Notify when a managed service degrades'],
                 ['notifyReminders', zh ? '启用时区定时提醒通知' : 'Enable scheduled timezone reminders'],
                 ['notifyHighResource', zh ? 'CPU/内存/磁盘水位过高时预警' : 'Notify on high resource usage'],
+                ['soundEffects', zh ? '开启界面轻盈微交互音效（Web Audio 合成）' : 'Enable subtle tactile UI sound effects'],
               ] as [keyof GlobalSettings, string][]
             ).map(([k, label]) => (
               <div
@@ -318,7 +323,10 @@ export const ProfileSettingsPage: React.FC<ProfileSettingsPageProps> = ({
                 <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
                 <CantoSwitch
                   checked={Boolean(globalSettings[k])}
-                  onChange={(next) => void onUpdateSettings({ [k]: next })}
+                  onChange={(next) => {
+                    if (k === 'soundEffects' && next) playUiSound('success', true);
+                    void onUpdateSettings({ [k]: next });
+                  }}
                   ariaLabel={label}
                 />
               </div>

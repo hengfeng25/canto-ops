@@ -9,6 +9,7 @@ import {
   Globe,
   Image as ImageIcon,
   LayoutGrid,
+  MessageSquare,
   Monitor,
   Moon,
   PlusCircle,
@@ -16,8 +17,11 @@ import {
   Search,
   Server,
   Settings,
+  Sparkles,
   Sun,
   Terminal,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type { HostProfile } from '@shared/types';
 import type { NavId } from './Sidebar';
@@ -37,13 +41,16 @@ interface CommandPaletteProps {
   onClose: () => void;
   lang: Lang;
   theme: 'dark' | 'light';
+  soundEnabled: boolean;
   profiles: HostProfile[];
   activeProfile: HostProfile | null;
   onNavigate: (nav: NavId) => void;
+  onOpenPanel: (panelId: string) => void;
   onSwitchProfile: (id: string) => void;
   onReconnect: () => void;
   onToggleTheme: () => void;
   onToggleLang: () => void;
+  onToggleSound: () => void;
 }
 
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
@@ -51,13 +58,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onClose,
   lang,
   theme,
+  soundEnabled,
   profiles,
   activeProfile,
   onNavigate,
+  onOpenPanel,
   onSwitchProfile,
   onReconnect,
   onToggleTheme,
   onToggleLang,
+  onToggleSound,
 }) => {
   const zh = lang === 'zh-CN';
   const [query, setQuery] = useState('');
@@ -82,6 +92,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         { id: 'memory', zh: '记忆与 Git', en: 'Memory & Git', icon: GitBranch },
         { id: 'model', zh: '模型与参数', en: 'Models & Config', icon: Cpu },
         { id: 'media', zh: '媒体资源库', en: 'Media Library', icon: ImageIcon },
+        { id: 'messaging', zh: '消息桥接', en: 'Messaging Bridge', icon: MessageSquare },
+        { id: 'shortcuts', zh: '趣味指令台', en: 'Action Deck & Fun Lab', icon: Sparkles },
         { id: 'logs', zh: '实时日志', en: 'Live Logs', icon: Terminal },
         { id: 'backups', zh: '备份与恢复', en: 'Backups', icon: Archive },
         { id: 'panels', zh: '自定义面板', en: 'Web Panels', icon: Monitor },
@@ -96,6 +108,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           hint: n.id,
           icon: n.icon,
           run: () => onNavigate(n.id),
+        });
+      }
+      for (const panel of activeProfile.panels) {
+        list.push({
+          id: `panel-${panel.id}`,
+          group: zh ? '直达内嵌面板' : 'Open Web Panel',
+          label: `${zh ? '打开面板：' : 'Open Panel: '}${panel.name}`,
+          hint: panel.kind === 'ssh-forward' ? `:${panel.remotePort}` : panel.path,
+          icon: Monitor,
+          run: () => onOpenPanel(panel.id),
         });
       }
       list.push({
@@ -142,6 +164,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: Globe,
         run: onToggleLang,
       },
+      {
+        id: 'act-sound',
+        group: zh ? '外观与偏好' : 'Preferences',
+        label: soundEnabled
+          ? zh
+            ? '关闭界面微交互音效'
+            : 'Mute Tactile UI Sounds'
+          : zh
+          ? '开启界面微交互音效'
+          : 'Enable Tactile UI Sounds',
+        icon: soundEnabled ? VolumeX : Volume2,
+        run: onToggleSound,
+      },
     );
 
     const q = query.trim().toLowerCase();
@@ -152,7 +187,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         i.group.toLowerCase().includes(q) ||
         (i.hint?.toLowerCase().includes(q) ?? false),
     );
-  }, [activeProfile, profiles, query, zh, theme, onNavigate, onReconnect, onSwitchProfile, onToggleTheme, onToggleLang]);
+  }, [activeProfile, profiles, query, zh, theme, soundEnabled, onNavigate, onOpenPanel, onReconnect, onSwitchProfile, onToggleTheme, onToggleLang, onToggleSound]);
 
   useEffect(() => {
     setSelected((s) => Math.min(s, Math.max(0, items.length - 1)));

@@ -44,3 +44,6 @@ logs:
     target: example-gateway.service
 actions:
   allowHostShutdown: false
+
+# Add host-local shortcuts by supplying an explicit list in config.yaml.
+shortcuts: []

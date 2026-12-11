@@ -5,7 +5,7 @@ import type {
 } from '../shared/types'
 import type { ProfileStore } from './profileStore'
 import { isId, isObject, isPort, validateOps, validateRoute } from './profileValidation'
-import { check, ConnectionFailure, failure, openTransport, readBootstrap, tailscalePath, type Transport } from './sshTransport'
+import { check, ConnectionFailure, failure, openTransport, readBootstrap, tailscalePath, type Target, type Transport } from './sshTransport'
 
 const steps = [
   ['route', 'Route reachability'], ['auth', 'SSH authentication and host key'], ['forwarding', 'Tunnel forwarding'],
@@ -36,6 +36,23 @@ export interface OpsEndpoint {
   signal: AbortSignal
 }
 
+export interface PanelLease {
+  port: number
+  signal: AbortSignal
+  release(): void
+}
+
+type PanelForwardKey = `embed:${string}` | `ext:${string}`
+
+function abortable<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    void pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+    if (signal.aborted) abort()
+    else signal.addEventListener('abort', abort, { once: true })
+  })
+}
+
 interface Session {
   profile: HostProfile
   controller: AbortController
@@ -44,6 +61,7 @@ interface Session {
   transport?: Transport
   route?: SshRoute
   forwards: Map<string, { pending: Promise<Transport>; controller: AbortController }>
+  panels: Map<PanelForwardKey, AbortController>
   endpoint?: Promise<OpsEndpoint>
   opsForward?: Transport
   endpointController?: AbortController
@@ -137,7 +155,7 @@ export class SshManager {
   }
 
   private makeSession(profile: HostProfile): Session {
-    return { profile, controller: new AbortController(), checks: new Map(), forwards: new Map() }
+    return { profile, controller: new AbortController(), checks: new Map(), forwards: new Map(), panels: new Map() }
   }
 
   private stop(session: Session): void {
@@ -158,17 +176,31 @@ export class SshManager {
     this.sessions.set(id, session)
     this.set(id, { phase: 'connecting', ssh: 'connecting', ops: 'disconnected', route: undefined, message: undefined })
     session.promise = this.connectRoute(session)
+    void session.promise.catch(() => {})
     return session
   }
 
   private async connectRoute(session: Session): Promise<Transport> {
     const { profile, controller, checks } = session
+    const multiplex: Target[] = []
+    if (profile.ops?.enabled) {
+      multiplex.push({ host: profile.ops.remoteHost ?? '127.0.0.1', port: profile.ops.remotePort ?? 18090 })
+    }
+    if (profile.modules?.panels) {
+      for (const panel of profile.panels ?? []) {
+        if (panel.kind === 'ssh-forward') multiplex.push({ host: panel.remoteHost, port: panel.remotePort })
+      }
+    }
     let last: unknown = failure('route', 'Route reachability', 'No SSH route is configured.')
     try {
       for (const route of profile.routes) {
         try {
           controller.signal.throwIfAborted()
-          const transport = await openTransport(route, controller.signal)
+          const transport = await openTransport(route, controller.signal, undefined, multiplex.length ? multiplex : undefined)
+          if (controller.signal.aborted) {
+            transport.close()
+            controller.signal.throwIfAborted()
+          }
           transport.child.once('close', () => {
             if (this.sessions.get(profile.id) !== session) return
             this.sessions.delete(profile.id)
@@ -219,19 +251,49 @@ export class SshManager {
     return pending
   }
 
-  async panelPort(id: string, key: string, host: string, port: number): Promise<number> {
+  async panelPort(id: string, key: PanelForwardKey, host: string, port: number, cancel?: AbortSignal): Promise<PanelLease> {
+    cancel?.throwIfAborted()
     const session = this.connect(id)
-    await session.promise
-    return (await this.forward(session, 'panel:' + key, host, port)).port!
-  }
-
-  closePanel(id: string, key: string): void {
-    const session = this.sessions.get(id)
-    const forward = session?.forwards.get('panel:' + key)
-    if (!forward) return
-    session!.forwards.delete('panel:' + key)
-    forward.controller.abort()
-    void forward.pending.then(transport => transport.close(), () => {})
+    const controller = new AbortController()
+    const signal = AbortSignal.any([session.controller.signal, controller.signal, ...(cancel ? [cancel] : [])])
+    let transport: Transport | undefined
+    const release = () => {
+      if (session.panels.get(key) === controller) session.panels.delete(key)
+      signal.removeEventListener('abort', release)
+      controller.abort()
+      const forward = transport
+      transport = undefined
+      forward?.close()
+    }
+    session.panels.get(key)?.abort()
+    session.panels.set(key, controller)
+    signal.addEventListener('abort', release, { once: true })
+    try {
+      await abortable(session.promise!, signal)
+      signal.throwIfAborted()
+      const sharedPort = session.transport?.forwards?.get(host + ':' + port)
+      if (sharedPort) {
+        return { port: sharedPort, signal, release }
+      }
+      const pending = openTransport(session.route!, signal, { host, port }).then(forward => {
+        if (signal.aborted) {
+          forward.close()
+          signal.throwIfAborted()
+        }
+        transport = forward
+        forward.child.once('close', () => {
+          transport = undefined
+          release()
+        })
+        return forward
+      })
+      const forward = await abortable(pending, signal)
+      signal.throwIfAborted()
+      return { port: forward.port!, signal, release }
+    } catch (error) {
+      release()
+      throw error
+    }
   }
 
   private async credentials(route: SshRoute, base: Transport, ops: OpsConfig, signal: AbortSignal) {
@@ -280,23 +342,33 @@ export class SshManager {
     const base = (await session.promise)!
     const credentials = await this.credentials(session.route!, base, profile.ops, controller.signal)
     report(checks, 'bootstrap', 'passed', 'A bearer credential is available.')
-    const forward = await this.forward(session, 'ops', profile.ops.remoteHost ?? '127.0.0.1', credentials.port)
-    session.endpointController?.abort()
-    const endpointController = new AbortController()
-    session.endpointController = endpointController
-    if (session.opsForward !== forward) {
-      session.opsForward = forward
-      forward.child.once('close', () => {
-        if (session.opsForward !== forward) return
-        session.endpointController?.abort()
-        session.opsForward = undefined
-        session.endpoint = undefined
-        if (!controller.signal.aborted) this.markOps(profile.id, undefined, false, 'The Ops tunnel closed.')
-      })
+    const opsHost = profile.ops.remoteHost ?? '127.0.0.1'
+    const sharedOpsPort = base.forwards?.get(opsHost + ':' + credentials.port)
+    let opsLocalPort: number
+    if (sharedOpsPort) {
+      opsLocalPort = sharedOpsPort
+      session.endpointController?.abort()
+      session.endpointController = new AbortController()
+    } else {
+      const forward = await this.forward(session, 'ops', opsHost, credentials.port)
+      opsLocalPort = forward.port!
+      session.endpointController?.abort()
+      const endpointController = new AbortController()
+      session.endpointController = endpointController
+      if (session.opsForward !== forward) {
+        session.opsForward = forward
+        forward.child.once('close', () => {
+          if (session.opsForward !== forward) return
+          session.endpointController?.abort()
+          session.opsForward = undefined
+          session.endpoint = undefined
+          if (!controller.signal.aborted) this.markOps(profile.id, undefined, false, 'The Ops tunnel closed.')
+        })
+      }
     }
-    const signal = AbortSignal.any([controller.signal, endpointController.signal])
+    const signal = AbortSignal.any([controller.signal, session.endpointController.signal])
     report(checks, 'forwarding', 'passed', 'The authenticated SSH loopback listener is open.')
-    return { port: forward.port!, token: credentials.token, expectedHostId: credentials.hostId, signal,
+    return { port: opsLocalPort, token: credentials.token, expectedHostId: credentials.hostId, signal,
       identity: profile.ops.tokenSource === 'stored-token' && credentials.hostId ? 'unknown' : 'verified' }
   }
 

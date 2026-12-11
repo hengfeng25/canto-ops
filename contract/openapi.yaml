@@ -1,7 +1,7 @@
 openapi: '3.1.0'
 info:
   title: 'Canto Host Ops API'
-  version: '1.0.0'
+  version: '1.2.0'
   description: >-
     Daemon API used over an SSH-forwarded connection. All operations use a bearer token issued
     by the daemon or retrieved from the desktop credential store.
@@ -37,6 +37,18 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Capabilities' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/extensions:
+    get:
+      operationId: getExtensions
+      summary: 'Discover rich messaging, media and shortcut settings.'
+      responses:
+        '200':
+          description: 'Optional v1 extension flags.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HostExtensions' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         default: { $ref: '#/components/responses/Error' }
   /v1/status:
@@ -349,6 +361,7 @@ paths:
     get:
       operationId: listMedia
       summary: 'List indexed media.'
+      description: 'A list manifest projects images from the configured read-only media library.'
       responses:
         '200':
           description: 'Media metadata.'
@@ -365,7 +378,7 @@ paths:
       summary: 'Add a media item.'
       description: >-
         Decode the base64 payload, validate its media type and index the uploaded content. An
-        oversized payload returns payload_too_large.
+        oversized payload returns payload_too_large. List libraries return forbidden.
       requestBody:
         required: true
         content:
@@ -390,7 +403,7 @@ paths:
     patch:
       operationId: updateMedia
       summary: 'Update media metadata.'
-      description: 'Compare revision before applying the supplied fields. An outdated revision returns revision_conflict.'
+      description: 'Compare revision before updating. List libraries return forbidden.'
       requestBody:
         required: true
         content:
@@ -412,7 +425,7 @@ paths:
     delete:
       operationId: removeMedia
       summary: 'Delete a media item.'
-      description: 'Repeating deletion of an absent item returns the same success status.'
+      description: 'Repeating deletion of an absent item returns the same success status. List libraries return forbidden.'
       responses:
         '204':
           description: 'The item is absent.'
@@ -449,7 +462,11 @@ paths:
     get:
       operationId: listConversations
       summary: 'List available conversations.'
-      description: 'Conversations are ordered by most recent activity first. Included messages are ordered oldest first.'
+      description: >-
+        Conversations are ordered by most recent activity first. Included messages are ordered oldest first.
+        The default response projects the original v1 fields. The rich view can include message metadata.
+      parameters:
+        - { $ref: '#/components/parameters/MessagingView' }
       responses:
         '200':
           description: 'Available conversations with recent messages.'
@@ -464,12 +481,24 @@ paths:
   /v1/messaging/send:
     post:
       operationId: sendMessage
-      summary: 'Send a text message to a known conversation.'
+      summary: 'Send a message using the configured adapter.'
+      description: >-
+        The default view accepts only conversationId and text and returns the original message fields.
+        The rich view accepts optional fields supported by the host, including custom targets and media.
+        Idempotency keys are scoped to the authenticated owner. An identical request replays its result.
+      parameters:
+        - { $ref: '#/components/parameters/MessagingView' }
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string, pattern: '^[\x21-\x7e]{1,128}$' }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/SendMessageInput' }
+            schema:
+              anyOf:
+                - { $ref: '#/components/schemas/LegacySendMessageInput' }
+                - { $ref: '#/components/schemas/SendMessageInput' }
       responses:
         '201':
           description: 'Accepted outgoing message.'
@@ -480,7 +509,88 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/shortcuts:
+    get:
+      operationId: listShortcuts
+      summary: 'List shortcuts and their current cooldowns.'
+      responses:
+        '200':
+          description: 'Public shortcut metadata.'
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ShortcutSpec' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/shortcuts/{id}/prepare:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: prepareShortcut
+      summary: 'Prepare a shortcut with exact parameters for approval.'
+      description: 'The acknowledgement expires after 60 seconds and is scoped to the authenticated owner.'
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShortcutPrepareInput' }
+      responses:
+        '201':
+          description: 'Shortcut approval and run identifier.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShortcutPrepared' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/shortcuts/{id}/run:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: runShortcut
+      summary: 'Queue a configured shortcut.'
+      description: >-
+        Supply the acknowledgement for a shortcut that requires approval. A run ID can be
+        reused with the same shortcut and parameters to retrieve the already accepted run.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShortcutRunInput' }
+      responses:
+        '202':
+          description: 'Accepted shortcut run.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShortcutRun' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/shortcuts/runs/{runId}:
+    get:
+      operationId: getShortcutRun
+      summary: 'Read a shortcut run owned by the authenticated caller.'
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: 'Current run status and output, if available.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShortcutRun' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
         default: { $ref: '#/components/responses/Error' }
   /v1/backups:
     get:
@@ -579,6 +689,11 @@ components:
       type: http
       scheme: bearer
   parameters:
+    MessagingView:
+      name: view
+      in: query
+      description: 'Supply rich to enable rich messaging fields.'
+      schema: { const: rich }
     Id:
       name: id
       in: path
@@ -606,7 +721,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
     Conflict:
-      description: 'A revision, approval or cooldown prevented the operation. Read the error code for the cause.'
+      description: 'A revision, idempotency key, approval or cooldown prevented the operation. Read the error code for the cause.'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
@@ -662,7 +777,7 @@ components:
       properties:
         code:
           type: string
-          enum: [invalid_request, unauthorized, forbidden, not_found, capability_unavailable, revision_conflict, cooldown_active, approval_expired, invalid_approval, unsupported_media_type, payload_too_large, internal_error]
+          enum: [invalid_request, unauthorized, forbidden, not_found, capability_unavailable, revision_conflict, idempotency_conflict, cooldown_active, approval_expired, invalid_approval, unsupported_media_type, payload_too_large, internal_error]
         message: { $ref: '#/components/schemas/NonEmptyString' }
         details: { $ref: '#/components/schemas/JsonObject' }
     Health:
@@ -1079,6 +1194,10 @@ components:
           enum: [incoming, outgoing]
         text: { $ref: '#/components/schemas/NonEmptyString' }
         sentAt: { $ref: '#/components/schemas/Timestamp' }
+        kind: { enum: [text, media] }
+        mediaId: { $ref: '#/components/schemas/Id' }
+        receipt: { $ref: '#/components/schemas/NonEmptyString' }
+        remoteMessageId: { $ref: '#/components/schemas/NonEmptyString' }
     Conversation:
       type: object
       additionalProperties: false
@@ -1093,13 +1212,172 @@ components:
         messages:
           type: array
           items: { $ref: '#/components/schemas/Message' }
-    SendMessageInput:
+    LegacySendMessageInput:
       type: object
       additionalProperties: false
       required: [conversationId, text]
       properties:
         conversationId: { $ref: '#/components/schemas/Id' }
         text: { $ref: '#/components/schemas/NonEmptyString' }
+    SendMessageInput:
+      type: object
+      additionalProperties: false
+      oneOf:
+        - required: [conversationId]
+        - required: [target]
+      properties:
+        conversationId: { $ref: '#/components/schemas/Id' }
+        target:
+          type: object
+          additionalProperties: false
+          required: [kind, id]
+          properties:
+            kind: { enum: [direct, group] }
+            id: { type: string, minLength: 1, maxLength: 128 }
+        kind: { enum: [text, media], default: text }
+        text: { type: string }
+        mediaId: { $ref: '#/components/schemas/Id' }
+        mediaRevision: { $ref: '#/components/schemas/Revision' }
+        replyTo: { type: string, minLength: 1, maxLength: 256 }
+        mentionId: { type: string, minLength: 1, maxLength: 256 }
+        proactive: { type: boolean }
+        idempotencyKey: { type: string, pattern: '^[\x21-\x7e]{1,128}$' }
+      if:
+        required: [kind]
+        properties:
+          kind: { const: media }
+      then:
+        required: [mediaId]
+      else:
+        required: [text]
+        properties:
+          text: { minLength: 1 }
+          mediaId: false
+          mediaRevision: false
+    HostExtensions:
+      type: object
+      additionalProperties: false
+      required: [apiVersion, messaging, media, shortcuts]
+      properties:
+        apiVersion: { const: v1 }
+        messaging:
+          type: object
+          additionalProperties: false
+          required: [allowCustomTarget, supportsMedia, supportedMediaKinds, supportsReply, supportsMention, supportsProactive, supportsReceipts]
+          properties:
+            allowCustomTarget: { type: boolean }
+            supportsMedia: { type: boolean }
+            supportedMediaKinds:
+              type: array
+              uniqueItems: true
+              items: { $ref: '#/components/schemas/MediaKind' }
+            supportsReply: { type: boolean }
+            supportsMention: { type: boolean }
+            supportsProactive: { type: boolean }
+            supportsReceipts: { type: boolean }
+        media:
+          type: object
+          additionalProperties: false
+          required: [writable, manifestFormat]
+          properties:
+            writable: { type: boolean }
+            manifestFormat: { enum: [canto, list] }
+        shortcuts:
+          type: object
+          additionalProperties: false
+          required: [available, count]
+          properties:
+            available: { type: boolean }
+            count: { type: integer, minimum: 0 }
+    ShortcutParamDef:
+      type: object
+      additionalProperties: false
+      required: [id, label, type]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        label: { $ref: '#/components/schemas/NonEmptyString' }
+        type: { enum: [string, boolean] }
+        required: { type: boolean, default: false }
+    ShortcutParams:
+      type: object
+      maxProperties: 32
+      propertyNames: { $ref: '#/components/schemas/Id' }
+      additionalProperties:
+        oneOf:
+          - { type: string, maxLength: 4096 }
+          - { type: boolean }
+    ShortcutSpec:
+      type: object
+      additionalProperties: false
+      required: [id, name, requiresApproval, cooldownSeconds]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/NonEmptyString' }
+        description: { $ref: '#/components/schemas/NonEmptyString' }
+        category: { $ref: '#/components/schemas/NonEmptyString' }
+        icon: { $ref: '#/components/schemas/NonEmptyString' }
+        requiresApproval: { type: boolean }
+        cooldownSeconds: { type: integer, minimum: 0 }
+        params:
+          type: array
+          maxItems: 32
+          items: { $ref: '#/components/schemas/ShortcutParamDef' }
+        cooldownUntil: { $ref: '#/components/schemas/Timestamp' }
+    ShortcutPrepareInput:
+      type: object
+      additionalProperties: false
+      properties:
+        params: { $ref: '#/components/schemas/ShortcutParams' }
+    ShortcutRunInput:
+      type: object
+      additionalProperties: false
+      properties:
+        params: { $ref: '#/components/schemas/ShortcutParams' }
+        runId: { $ref: '#/components/schemas/Id' }
+        ackNonce: { $ref: '#/components/schemas/NonEmptyString' }
+    ShortcutPrepared:
+      type: object
+      additionalProperties: false
+      required: [shortcutId, runId, ackNonce, expiresAt]
+      properties:
+        shortcutId: { $ref: '#/components/schemas/Id' }
+        runId: { $ref: '#/components/schemas/Id' }
+        ackNonce: { $ref: '#/components/schemas/NonEmptyString' }
+        expiresAt: { $ref: '#/components/schemas/Timestamp' }
+    ShortcutOutput:
+      type: object
+      additionalProperties: false
+      required: [format, value]
+      properties:
+        format: { enum: [text, markdown, json] }
+        value: { type: string }
+    ShortcutRun:
+      type: object
+      additionalProperties: false
+      required: [id, shortcutId, status, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        shortcutId: { $ref: '#/components/schemas/Id' }
+        status: { enum: [queued, running, succeeded, failed] }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        updatedAt: { $ref: '#/components/schemas/Timestamp' }
+        finishedAt: { $ref: '#/components/schemas/Timestamp' }
+        output: { $ref: '#/components/schemas/ShortcutOutput' }
+        error: { $ref: '#/components/schemas/ApiError' }
+      oneOf:
+        - properties:
+            status: { enum: [queued, running] }
+            finishedAt: false
+            output: false
+            error: false
+        - required: [finishedAt, output]
+          properties:
+            status: { const: succeeded }
+            error: false
+        - required: [finishedAt, error]
+          properties:
+            status: { const: failed }
+            output: false
     BackupSummary:
       type: object
       additionalProperties: false

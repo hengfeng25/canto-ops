@@ -37,3 +37,6 @@ logs:
     target: example-worker.service
 actions:
   allowHostShutdown: false
+
+# Add host-local shortcuts by supplying an explicit list in config.yaml.
+shortcuts: []

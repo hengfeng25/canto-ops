@@ -9,7 +9,8 @@ import { StringDecoder } from 'node:string_decoder'
 import { setTimeout as delay } from 'node:timers/promises'
 import { evaluateGuardrails } from '../shared/guardrails'
 import type {
-  ApiErrorCode, BackupProgress, BackupSummary, GuardrailTarget, HostStatus, LogEntry, ProfileModules, Unsubscribe,
+  ApiErrorCode, BackupProgress, BackupSummary, GuardrailTarget, HostExtensions, HostStatus, LogEntry,
+  ProfileModules, ShortcutPrepareInput, ShortcutRunInput, Unsubscribe,
 } from '../shared/types'
 import type { InvokeApi } from './ipc'
 import { DemoOps, required } from './demoOps'
@@ -18,7 +19,7 @@ import { isId, isObject } from './profileValidation'
 import { redactPayload, redactText } from './redaction'
 import { verifyHealth, verifyIdentity, type OpsEndpoint, type SshManager } from './sshManager'
 
-type Methods = Pick<InvokeApi, 'host' | 'documents' | 'memory' | 'model' | 'media' | 'messaging'>
+type Methods = Pick<InvokeApi, 'host' | 'documents' | 'memory' | 'model' | 'media' | 'messaging' | 'shortcuts'>
 type Verb = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 const jsonLimit = 48 * 1024 * 1024
 
@@ -28,7 +29,8 @@ class ApiResponseError extends Error {
       invalid_request: 'The daemon rejected the request.', unauthorized: 'The daemon rejected the bearer credential.',
       forbidden: 'The host policy denied the operation.', not_found: 'The requested item was not found.',
       capability_unavailable: 'This capability is unavailable.', revision_conflict: 'The item changed. Refresh it and retry.',
-      cooldown_active: 'The service cooldown is active.', approval_expired: 'The confirmation expired.',
+      idempotency_conflict: 'The request identifier was already used for different inputs.',
+      cooldown_active: 'The cooldown is active or an operation is already running.', approval_expired: 'The confirmation expired.',
       invalid_approval: 'The action confirmation is invalid.', unsupported_media_type: 'The media type is unsupported.',
       payload_too_large: 'The request is too large.', internal_error: 'The daemon could not complete the operation.',
       http_error: 'The daemon returned an unsuccessful response.',
@@ -38,7 +40,7 @@ class ApiResponseError extends Error {
 }
 
 const errorCodes: readonly string[] = ['invalid_request', 'unauthorized', 'forbidden', 'not_found', 'capability_unavailable',
-  'revision_conflict', 'cooldown_active', 'approval_expired', 'invalid_approval', 'unsupported_media_type',
+  'revision_conflict', 'idempotency_conflict', 'cooldown_active', 'approval_expired', 'invalid_approval', 'unsupported_media_type',
   'payload_too_large', 'internal_error']
 
 function query(path: string, key: string, values: readonly (string | number | undefined)[]): string {
@@ -63,6 +65,14 @@ async function collect(response: IncomingMessage, limit = jsonLimit): Promise<Bu
   return Buffer.concat(buffers)
 }
 
+const legacyExtensions: HostExtensions = {
+  apiVersion: 'v1',
+  messaging: { allowCustomTarget: false, supportsMedia: false, supportedMediaKinds: [], supportsReply: false,
+    supportsMention: false, supportsProactive: false, supportsReceipts: false },
+  media: { writable: true, manifestFormat: 'canto' },
+  shortcuts: { available: false, count: 0 },
+}
+
 interface Generation {
   endpoint: OpsEndpoint
   agent: Agent
@@ -83,15 +93,15 @@ export class OpsClient implements Methods {
 
   private isDemo(id: string, module?: keyof ProfileModules): boolean {
     const profile = this.profiles.require(id)
-    if (module && !profile.modules[module]) throw new Error('This module is disabled for the profile.')
+    if (module && !(profile.modules[module] ?? module === 'shortcuts')) throw new Error('This module is disabled for the profile.')
     return profile.isDemo === true
   }
 
-  private async guard(id: string, target: GuardrailTarget, text: string): Promise<void> {
+  private async guard(id: string, target: GuardrailTarget, text: string, confirmAction = false): Promise<void> {
     if (typeof text !== 'string') throw new Error('Invalid input text.')
     const result = evaluateGuardrails(this.profiles.require(id).guardrails, target, text)
     if (result.blockedBy.length) throw new Error(redactText(result.blockedBy[0].message))
-    if (result.approvalsRequired.length && target !== 'actions'
+    if (result.approvalsRequired.length && (target !== 'actions' || confirmAction)
       && !await this.approve(result.approvalsRequired.map(rule => redactText(rule.message)))) {
       throw new Error('The operation was not approved.')
     }
@@ -116,15 +126,17 @@ export class OpsClient implements Methods {
   }
 
   private async response(id: string, generation: Generation, method: Verb, path: string, data?: unknown,
-    mode: 'json' | 'download' | 'logs' = 'json', cancel?: AbortSignal): Promise<IncomingMessage> {
+    mode: 'json' | 'download' | 'logs' = 'json', cancel?: AbortSignal, idempotencyKey?: string): Promise<IncomingMessage> {
     const { endpoint, agent } = generation
     const payload = data === undefined ? undefined : JSON.stringify(data)
     const combined = cancel ? AbortSignal.any([endpoint.signal, cancel]) : endpoint.signal
-    const signal = mode === 'json' ? AbortSignal.any([combined, AbortSignal.timeout(10000)]) : combined
+    const jsonTimeout = method === 'POST' && path.split('?')[0] === '/v1/messaging/send' ? 45000 : 10000
+    const signal = mode === 'json' ? AbortSignal.any([combined, AbortSignal.timeout(jsonTimeout)]) : combined
     const headers: Record<string, string | number> = {
       Authorization: 'Bearer ' + endpoint.token, Accept: mode === 'logs' ? 'text/event-stream' : mode === 'download'
         ? 'application/octet-stream' : 'application/json',
     }
+    if (idempotencyKey !== undefined) headers['Idempotency-Key'] = idempotencyKey
     if (payload !== undefined) {
       headers['Content-Type'] = 'application/json'
       headers['Content-Length'] = Buffer.byteLength(payload)
@@ -135,7 +147,7 @@ export class OpsClient implements Methods {
           agent: mode === 'logs' ? false : agent }, resolve)
         req.on('error', reject)
         // SSE heartbeats and long downloads may outlive a JSON request.
-        req.setTimeout(mode === 'json' ? 10000 : 45000, () => req.destroy(new Error('Ops response timed out.')))
+        req.setTimeout(mode === 'json' ? jsonTimeout : 45000, () => req.destroy(new Error('Ops response timed out.')))
         req.end(payload)
       })
       const status = response.statusCode ?? 0
@@ -157,7 +169,8 @@ export class OpsClient implements Methods {
     }
   }
 
-  private async json<T>(id: string, method: Verb, path: string, data?: unknown, supplied?: Generation): Promise<T> {
+  private async json<T>(id: string, method: Verb, path: string, data?: unknown, supplied?: Generation,
+    idempotencyKey?: string): Promise<T> {
     const generation = supplied ?? await this.generation(id)
     if (method !== 'GET' && generation.endpoint.identity !== 'verified') {
       await this.json(id, 'GET', '/v1/health', undefined, generation)
@@ -165,7 +178,7 @@ export class OpsClient implements Methods {
     if (generation.endpoint.identity === 'mismatch' && path !== '/v1/health' && path !== '/v1/status') {
       throw new Error('The daemon host identity did not match.')
     }
-    const response = await this.response(id, generation, method, path, data)
+    const response = await this.response(id, generation, method, path, data, 'json', undefined, idempotencyKey)
     try {
       let result: unknown
       if (response.statusCode !== 204) result = JSON.parse((await collect(response)).toString('utf8'))
@@ -178,7 +191,15 @@ export class OpsClient implements Methods {
         if (path === '/v1/status') verifyIdentity(result, generation.endpoint)
         this.ssh.markOps(id, generation.endpoint, true)
       }
-      return redactPayload(result, [generation.endpoint.token]) as T
+      const token = generation.endpoint.token
+      if (path.startsWith('/v1/shortcuts/') && isObject(result) && isObject(result.output)
+          && typeof result.output.value === 'string') {
+        // The daemon redacts bounded stdout. Keep large output out of desktop metadata redaction.
+        const { value, ...output } = result.output
+        const metadata = redactPayload({ ...result, output }, [token]) as { output: Record<string, unknown> }
+        return { ...metadata, output: { ...metadata.output, value: token ? value.replaceAll(token, '[redacted]') : value } } as T
+      }
+      return redactPayload(result, [token]) as T
     } catch {
       this.ssh.markOps(id, generation.endpoint, false, 'The Ops API returned an invalid response.')
       throw new Error('The Ops API returned an invalid or incomplete response.')
@@ -211,6 +232,14 @@ export class OpsClient implements Methods {
   host: Methods['host'] = {
     getHealth: async id => this.isDemo(id) ? this.demo.host.getHealth(id) : this.json(id, 'GET', '/v1/health'),
     getCapabilities: async id => this.isDemo(id) ? this.demo.host.getCapabilities(id) : this.json(id, 'GET', '/v1/capabilities'),
+    getExtensions: async id => {
+      if (this.isDemo(id)) return this.demo.host.getExtensions(id)
+      try { return await this.json(id, 'GET', '/v1/extensions') }
+      catch (error) {
+        if (error instanceof ApiResponseError && error.status === 404) return legacyExtensions
+        throw error
+      }
+    },
     getStatus: async id => this.isDemo(id) ? this.demo.host.getStatus(id) : this.status(id),
     prepareAction: async (id, action) => {
       if (!isObject(action) || !['service.start', 'service.stop', 'service.restart', 'host.shutdown', 'backup.create'].includes(action.kind)
@@ -273,7 +302,7 @@ export class OpsClient implements Methods {
     thumbnail: async (id, media, revision) => this.thumbnail(async () => {
       const result = this.isDemo(id, 'media') ? await this.demo.media.thumbnail(id, media, revision)
         : await this.json<Awaited<ReturnType<Methods['media']['thumbnail']>>>(id, 'GET', query(item('/v1/media', media) + '/thumbnail', 'revision', [revision]))
-      if (typeof result.dataUrl !== 'string' || !/^data:image\/(?:png|jpeg|webp|svg\+xml)[;,]/.test(result.dataUrl)) {
+      if (typeof result.dataUrl !== 'string' || !/^data:image\/(?:png|jpeg|webp|gif|svg\+xml)[;,]/.test(result.dataUrl)) {
         throw new Error('Invalid media thumbnail.')
       }
       return result
@@ -287,11 +316,55 @@ export class OpsClient implements Methods {
 
   messaging: Methods['messaging'] = {
     conversations: async id => this.isDemo(id, 'messaging') ? this.demo.messaging.conversations(id)
-      : this.json(id, 'GET', '/v1/messaging/conversations'),
+      : this.json(id, 'GET', '/v1/messaging/conversations?view=rich'),
     send: async (id, input) => {
-      await this.guard(id, 'messaging', input?.text)
-      return this.isDemo(id, 'messaging') ? this.demo.messaging.send(id, input) : this.json(id, 'POST', '/v1/messaging/send', input)
+      if (!isObject(input) || (input.text !== undefined && typeof input.text !== 'string')
+          || (input.kind !== 'media' && !input.text)) throw new Error('A message must contain text or media.')
+      if (input.text) await this.guard(id, 'messaging', input.text)
+      if (this.isDemo(id, 'messaging')) return this.demo.messaging.send(id, input)
+      const { idempotencyKey, ...payload } = input
+      if (idempotencyKey !== undefined && (typeof idempotencyKey !== 'string' || !/^[\x21-\x7e]{1,128}$/.test(idempotencyKey))) {
+        throw new Error('Invalid idempotency key.')
+      }
+      // Legacy daemons ignore the query and accept exactly the original text payload.
+      if (payload.kind === 'text') delete payload.kind
+      if (payload.proactive === false) delete payload.proactive
+      return this.json(id, 'POST', '/v1/messaging/send?view=rich', payload, undefined, idempotencyKey)
     },
+  }
+
+  private async guardShortcut(id: string, shortcutId: string, input: ShortcutPrepareInput | ShortcutRunInput, run: boolean) {
+    if (!isObject(input) || (input.params !== undefined && !isObject(input.params))) throw new Error('Invalid shortcut inputs.')
+    await this.guard(id, 'actions', shortcutId, run)
+    for (const value of Object.values(input.params ?? {})) {
+      if (typeof value === 'string') await this.guard(id, 'messaging', value)
+      else if (typeof value !== 'boolean') throw new Error('Invalid shortcut parameter.')
+    }
+  }
+
+  shortcuts: Methods['shortcuts'] = {
+    list: async id => {
+      if (this.isDemo(id, 'shortcuts')) return this.demo.shortcuts.list(id)
+      try { return await this.json(id, 'GET', '/v1/shortcuts') }
+      catch (error) {
+        if (error instanceof ApiResponseError && error.status === 404) return []
+        throw error
+      }
+    },
+    prepare: async (id, shortcut, input = {}) => {
+      const demo = this.isDemo(id, 'shortcuts')
+      const path = item('/v1/shortcuts', shortcut) + '/prepare'
+      await this.guardShortcut(id, shortcut, input, false)
+      return demo ? this.demo.shortcuts.prepare(id, shortcut, input) : this.json(id, 'POST', path, input)
+    },
+    run: async (id, shortcut, input = {}) => {
+      const demo = this.isDemo(id, 'shortcuts')
+      const path = item('/v1/shortcuts', shortcut) + '/run'
+      await this.guardShortcut(id, shortcut, input, true)
+      return demo ? this.demo.shortcuts.run(id, shortcut, input) : this.json(id, 'POST', path, input)
+    },
+    getRun: async (id, run) => this.isDemo(id, 'shortcuts') ? this.demo.shortcuts.getRun(id, run)
+      : this.json(id, 'GET', item('/v1/shortcuts/runs', run)),
   }
 
   async listBackups(id: string): Promise<BackupSummary[]> {

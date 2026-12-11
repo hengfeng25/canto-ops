@@ -7,15 +7,16 @@ const methods = {
     'importJson', 'enterDemoMode', 'resetDemo'],
   wizard: ['testSshRoute', 'testOpsDaemon', 'generateInstallSnippet'],
   connection: ['get', 'diagnose', 'reconnect', 'disconnect'],
-  host: ['getHealth', 'getCapabilities', 'getStatus', 'prepareAction', 'commitAction', 'getJob'],
+  host: ['getHealth', 'getCapabilities', 'getExtensions', 'getStatus', 'prepareAction', 'commitAction', 'getJob'],
   documents: ['list', 'get', 'save'],
   memory: ['tree', 'read', 'history', 'diff'],
   model: ['get', 'switchPreset', 'getAgentConfig', 'patchAgentConfig'],
   media: ['list', 'thumbnail', 'upload', 'update', 'remove'],
   messaging: ['conversations', 'send'],
+  shortcuts: ['list', 'prepare', 'run', 'getRun'],
   backups: ['list', 'create', 'download', 'openFolder'],
   logs: [],
-  panels: ['list', 'show', 'hide', 'reload', 'openExternal'],
+  panels: ['list', 'show', 'hide', 'reload', 'openExternal', 'closeExternal', 'suspend'],
   diagnostics: ['exportRedacted'],
   settings: ['get', 'update'],
   window: ['minimize', 'toggleMaximize', 'close', 'isMaximized'],
@@ -28,6 +29,7 @@ const invokers = Object.fromEntries(Object.entries(methods).map(([group, names])
 ])) as Invokers
 
 type EventChannel = 'canto:event.connection' | 'canto:event.backup' | 'canto:event.maximize' | 'canto:event.log'
+  | 'canto:event.panelStatus' | 'canto:event.commandShortcut'
 
 function subscribe<T>(channel: EventChannel, callback: (payload: T) => void, filter?: number): Unsubscribe {
   const listener = (_event: IpcRendererEvent, payload: T, subscription?: number) => {
@@ -42,6 +44,8 @@ const api: CantoApi = {
   ...invokers,
   connection: { ...invokers.connection, onChange: callback => subscribe('canto:event.connection', callback) },
   backups: { ...invokers.backups, onProgress: callback => subscribe('canto:event.backup', callback) },
+  panels: { ...invokers.panels, onStatus: callback => subscribe('canto:event.panelStatus', callback),
+    onCommandShortcut: callback => subscribe('canto:event.commandShortcut', callback) },
   window: { ...invokers.window, onMaximizeChange: callback => subscribe('canto:event.maximize', callback) },
   logs: {
     subscribe(profileId, sources, callback) {

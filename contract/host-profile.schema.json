@@ -172,7 +172,8 @@
         "messaging": { "type": "boolean" },
         "logs": { "type": "boolean" },
         "backups": { "type": "boolean" },
-        "panels": { "type": "boolean" }
+        "panels": { "type": "boolean" },
+        "shortcuts": { "type": "boolean", "default": true }
       }
     },
     "RemotePanel": {

@@ -1,5 +1,5 @@
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { randomBytes, randomInt } from 'node:crypto'
+import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { createServer, isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import type { DiagnosticCheck, RouteTelemetry, SshRoute } from '../shared/types'
@@ -17,10 +17,13 @@ export const failure = (id: string, label: string, message: string): ConnectionF
 
 const leased = new Set<number>()
 
-async function leasePort(signal: AbortSignal): Promise<number> {
+async function leasePort(signal: AbortSignal, seed?: string): Promise<number> {
+  const preferred = seed
+    ? 49152 + (createHash('sha256').update(seed).digest().readUInt16BE(0) % 16384)
+    : undefined
   for (let attempt = 0; attempt < 128; attempt++) {
     signal.throwIfAborted()
-    const port = randomInt(49152, 65536)
+    const port = attempt === 0 && preferred !== undefined ? preferred : randomInt(49152, 65536)
     if (leased.has(port)) continue
     const server = createServer()
     const available = await new Promise<boolean>(resolve => {
@@ -51,13 +54,15 @@ function sourceIp(route: SshRoute): string | undefined {
     .find(address => address.family === 'IPv4' && !address.internal)?.address
 }
 
-function sshArgs(route: SshRoute, bind: string | undefined, forward?: Forward): string[] {
-  const args = ['-v', '-T', '-o', 'ConnectTimeout=30', '-o', 'ServerAliveInterval=20',
+function sshArgs(route: SshRoute, bind: string | undefined, forwards?: Forward[]): string[] {
+  const args = ['-T', '-o', 'ConnectTimeout=25', '-o', 'ServerAliveInterval=20',
     '-o', 'ServerAliveCountMax=6', '-o', 'TCPKeepAlive=no', '-o', 'BatchMode=yes',
-    '-o', 'ExitOnForwardFailure=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'Compression=no',
+    '-o', 'ExitOnForwardFailure=yes', '-o', 'StrictHostKeyChecking=yes',
+    '-o', route.kind === 'tailscale' ? 'Compression=yes' : 'Compression=no',
     '-o', 'ControlMaster=no', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no',
     '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'RemoteCommand=none', '-o', 'SessionType=default',
     '-o', 'RequestTTY=no']
+  if (route.expectedHostKeyFingerprint !== undefined) args.unshift('-v')
   if (route.expectedHostKeyFingerprint?.startsWith('MD5:')) args.push('-o', 'FingerprintHash=md5')
   if (route.mode === 'explicit') {
     args.push('-F', 'none', '-p', String(route.port ?? 22))
@@ -71,7 +76,7 @@ function sshArgs(route: SshRoute, bind: string | undefined, forward?: Forward): 
     } else args.push('-o', 'IdentityFile=none')
   }
   if (bind) args.push('-b', bind)
-  if (forward) {
+  for (const forward of forwards ?? []) {
     const remote = destination(forward.host)
     if (!isPort(forward.port)) throw failure('forwarding', 'Tunnel forwarding', 'Invalid remote port.')
     args.push('-L', '127.0.0.1:' + forward.localPort + ':' + (isIP(remote) === 6 ? '[' + remote + ']' : remote) + ':' + forward.port)
@@ -79,10 +84,11 @@ function sshArgs(route: SshRoute, bind: string | undefined, forward?: Forward): 
   return [...args, '--', destination(route.mode === 'explicit' ? route.host : route.sshConfigAlias)]
 }
 
-interface Target { host: string; port: number }
+export interface Target { host: string; port: number }
 interface Forward extends Target { localPort: number }
 export interface Transport {
   port?: number
+  forwards?: Map<string, number>
   bind?: string
   child: ChildProcessWithoutNullStreams
   telemetry: RouteTelemetry
@@ -105,15 +111,15 @@ function verifyFingerprint(route: SshRoute, stderr: string): void {
   }
 }
 
-function spawnSsh(route: SshRoute, bind: string | undefined, command: string, forward?: Forward) {
-  return spawn('ssh', [...sshArgs(route, bind, forward), command], { windowsHide: true })
+function spawnSsh(route: SshRoute, bind: string | undefined, command: string, forwards?: Forward[]) {
+  return spawn('ssh', [...sshArgs(route, bind, forwards), command], { windowsHide: true })
 }
 
-async function readyTransport(route: SshRoute, bind: string | undefined, signal: AbortSignal, forward?: Forward): Promise<Transport> {
+async function readyTransport(route: SshRoute, bind: string | undefined, signal: AbortSignal, forwards?: Forward[]): Promise<Transport> {
   signal.throwIfAborted()
   const marker = randomBytes(24).toString('hex')
   // OpenSSH creates requested listeners before opening the authenticated remote session.
-  const child = spawnSsh(route, bind, "printf '%s\\n' '" + marker + "'; exec cat >/dev/null", forward)
+  const child = spawnSsh(route, bind, "printf '%s\\n' '" + marker + "'; exec cat >/dev/null", forwards)
   const started = Date.now()
   let stdout = ''
   let stderr = ''
@@ -123,7 +129,7 @@ async function readyTransport(route: SshRoute, bind: string | undefined, signal:
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => done(markerSeen
       ? failure('auth', 'SSH authentication and host key', 'The SSH host key fingerprint could not be verified.')
-      : failure('route', 'Route reachability', 'The SSH handshake timed out.')), 35000)
+      : failure('route', 'Route reachability', 'The SSH handshake timed out.')), 30000)
     const abort = () => done(signal.reason)
     const onClose = () => done(sshFailure(stderr))
     const onError = () => done(failure('route', 'Route reachability', 'OpenSSH could not be started.'))
@@ -159,22 +165,35 @@ async function readyTransport(route: SshRoute, bind: string | undefined, signal:
     if (signal.aborted) abort()
   })
   const telemetry: RouteTelemetry = { routeId: route.id, path: route.kind === 'tailscale' ? 'unknown' : 'direct', latencyMs: Date.now() - started }
-  return { port: forward?.localPort, bind, child, telemetry, close }
+  const map = forwards && forwards.length > 0
+    ? new Map(forwards.map(item => [item.host + ':' + item.port, item.localPort]))
+    : undefined
+  return { port: forwards?.[0]?.localPort, forwards: map, bind, child, telemetry, close }
 }
 
-export async function openTransport(route: SshRoute, signal: AbortSignal, target?: Target): Promise<Transport> {
+export async function openTransport(route: SshRoute, signal: AbortSignal, target?: Target, multiplex?: Target[]): Promise<Transport> {
   const preferred = sourceIp(route)
+  const list: Target[] = target ? [target] : (multiplex ?? [])
+  const deduped = [...new Map(list.map(t => [t.host + ':' + t.port, t])).values()]
   for (const bind of preferred ? [preferred, undefined] : [undefined]) {
-    for (let attempt = 0; attempt < (target ? 4 : 1); attempt++) {
-      const port = target ? await leasePort(signal) : undefined
+    const maxAttempts = deduped.length ? 4 : 2
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const forwards: Forward[] = []
       try {
-        const transport = await readyTransport(route, bind, signal, target && port ? { ...target, localPort: port } : undefined)
-        if (port) transport.child.once('close', () => { leased.delete(port) })
+        for (const item of deduped) {
+          const seed = `${route.id}:${route.mode === 'explicit' ? route.host : route.sshConfigAlias}:${item.host}:${item.port}`
+          forwards.push({ ...item, localPort: await leasePort(signal, seed) })
+        }
+        const transport = await readyTransport(route, bind, signal, forwards.length ? forwards : undefined)
+        if (forwards.length) {
+          transport.child.once('close', () => { for (const f of forwards) leased.delete(f.localPort) })
+        }
         return transport
       } catch (error) {
-        if (port) leased.delete(port)
+        for (const f of forwards) leased.delete(f.localPort)
         if (signal.aborted) throw error
         if (error instanceof ConnectionFailure && error.check.id === 'forwarding' && attempt < 3) continue
+        if (error instanceof ConnectionFailure && error.check.id === 'route' && attempt < 1) continue
         if (!bind || (error instanceof ConnectionFailure && error.check.id === 'auth')) throw error
         break
       }
